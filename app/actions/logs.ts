@@ -5,7 +5,6 @@ import { after } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/types/database'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { DEFAULT_HOLIDAYS, isDateWithinHoliday } from '@/lib/master-data'
 import { checkServerDateSuspension } from '@/lib/calendar-policy'
 import { getServerUserScope } from '@/lib/context/server-user-scope'
 import { dispatchSkippedSessionNotification } from '@/app/actions/notifications'
@@ -24,12 +23,6 @@ function getStore(): any[] {
     globalThis.__PRACTICAL_LOGS_STORE__ = []
   }
   return globalThis.__PRACTICAL_LOGS_STORE__
-}
-
-const LAB_NAME_MAP: Record<string, { id: string; name: string; type: string }> = {
-  comp: { id: 'comp', name: 'Computer Lab', type: 'computer_lab' },
-  phys: { id: 'phys', name: 'Physics Lab', type: 'physics_lab' },
-  chem: { id: 'chem', name: 'Chemistry Lab', type: 'chemistry_lab' },
 }
 
 export async function createPracticalLog(
@@ -56,7 +49,7 @@ export async function createPracticalLog(
     logPayload = {
       schedule_id: (data.get('schedule_id') as string) || (data.get('sessionId') as string) || null,
       class_subject_id: (data.get('class_subject_id') as string) || null,
-      lab_id: (data.get('lab_id') as string) || 'comp',
+      lab_id: (data.get('lab_id') as string) || '',
       teacher_id: (data.get('teacher_id') as string) || null,
       date: (data.get('date') as string) || new Date().toISOString().split('T')[0],
       period_label: (data.get('period_label') as string) || '',
@@ -90,7 +83,7 @@ export async function createPracticalLog(
     logPayload = {
       schedule_id: data.schedule_id || data.sessionId || null,
       class_subject_id: data.class_subject_id || data.classSubjectId || null,
-      lab_id: data.lab_id || data.labKey || data.lab || 'comp',
+      lab_id: data.lab_id || data.labKey || data.lab || '',
       teacher_id: data.teacher_id || null,
       date: data.date || new Date().toISOString().split('T')[0],
       period_label: data.period_label || data.timeSlot || '',
@@ -117,52 +110,42 @@ export async function createPracticalLog(
     }
   }
 
-  const safeLabId =
-    logPayload.lab_id.toLowerCase().includes('comp')
-      ? 'comp'
-      : logPayload.lab_id.toLowerCase().includes('phys')
-      ? 'phys'
-      : logPayload.lab_id.toLowerCase().includes('chem')
-      ? 'chem'
-      : logPayload.lab_id.toLowerCase().includes('bio')
-      ? 'bio'
-      : logPayload.lab_id.toLowerCase().includes('elec')
-      ? 'elec'
-      : 'comp'
-
-  const labInfo = LAB_NAME_MAP[safeLabId] || {
-    id: safeLabId,
-    name: 'Laboratory',
-    type: 'laboratory',
+  const requestedLabId = typeof logPayload.lab_id === 'string' ? logPayload.lab_id.trim() : ''
+  if (!requestedLabId) {
+    return { success: false, error: 'A configured laboratory is required to record this practical.' }
   }
 
-  // Server-side lab status check: block practical logging if Under Maintenance or Inactive
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = await createClient()
-      const { data: targetLab } = await (supabase
-        .from('labs') as any)
-        .select('id, name, status, is_active')
-        .eq('id', safeLabId)
-        .maybeSingle()
+  let safeLabId = requestedLabId
+  let labInfo = { id: requestedLabId, name: requestedLabId, type: 'laboratory' }
 
-      if (targetLab) {
-        if (targetLab.status === 'Under Maintenance') {
-          return {
-            success: false,
-            error: `Practical log rejected: "${targetLab.name || safeLabId}" is currently Under Maintenance. Practical sessions cannot be conducted or logged in an offline facility.`,
-          }
-        }
-        if (!targetLab.is_active || targetLab.status === 'Inactive') {
-          return {
-            success: false,
-            error: `Practical log rejected: "${targetLab.name || safeLabId}" is currently Inactive / Decommissioned.`,
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Error verifying lab status for practical log:', err)
+  // Resolve the facility by its canonical database ID and fail closed if it cannot be verified.
+  if (isSupabaseConfigured()) {
+    const supabase = await createClient()
+    const { data: targetLab, error: labLookupError } = await supabase
+      .from('labs')
+      .select('id, name, type, status, is_active')
+      .eq('id', requestedLabId)
+      .maybeSingle()
+
+    if (labLookupError) {
+      console.error('Error verifying lab status for practical log:', labLookupError)
+      return { success: false, error: 'Unable to verify the selected facility. Please try again.' }
     }
+    if (!targetLab) {
+      return {
+        success: false,
+        error: `Practical log rejected: facility "${requestedLabId}" is not configured in the Admin Console.`,
+      }
+    }
+    if (targetLab.status !== 'Operational' || !targetLab.is_active) {
+      return {
+        success: false,
+        error: `Practical log rejected: "${targetLab.name}" is not operational. Practicals can only be logged in operational facilities.`,
+      }
+    }
+
+    safeLabId = targetLab.id
+    labInfo = { id: targetLab.id, name: targetLab.name, type: targetLab.type }
   }
 
   // ==========================================================================
@@ -467,7 +450,7 @@ export async function createPracticalLog(
       let resolvedSeatingSnapshot = data.seating_snapshot || data.seatingSnapshot || null
 
       if (
-        safeLabId === 'comp' &&
+        labInfo.type === 'computer_lab' &&
         (!resolvedSeatingSnapshot || !Array.isArray(resolvedSeatingSnapshot) || resolvedSeatingSnapshot.length === 0)
       ) {
         try {
@@ -966,7 +949,7 @@ export async function getPracticalLogs(filters?: PracticalLogFilters) {
         LEFT JOIN public.labs l ON pl.lab_id = l.id
         LEFT JOIN public.profiles p ON pl.teacher_id = p.id
         ${dateWhere}
-        ORDER BY pl.created_at DESC
+        ORDER BY pl.date DESC, pl.period_label DESC, pl.created_at DESC
       `
       const dateRes = await pool.query(dateQuery, dateParams)
       const list: any = (dateRes.rows || []).map(normalizePracticalLogRow)
@@ -994,7 +977,7 @@ export async function getPracticalLogs(filters?: PracticalLogFilters) {
       LEFT JOIN public.labs l ON pl.lab_id = l.id
       LEFT JOIN public.profiles p ON pl.teacher_id = p.id
       ${todayWhere}
-      ORDER BY pl.created_at DESC
+      ORDER BY pl.period_label DESC, pl.created_at DESC
     `
 
     const histParams = [...params, limit, offset]
@@ -1012,7 +995,7 @@ export async function getPracticalLogs(filters?: PracticalLogFilters) {
       LEFT JOIN public.labs l ON pl.lab_id = l.id
       LEFT JOIN public.profiles p ON pl.teacher_id = p.id
       ${baseWhere}
-      ORDER BY pl.date DESC, pl.created_at DESC
+      ORDER BY pl.date DESC, pl.period_label DESC, pl.created_at DESC
       LIMIT ${histLimitParam} OFFSET ${histOffsetParam}
     `
 

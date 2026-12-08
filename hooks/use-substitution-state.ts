@@ -10,9 +10,10 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { fetchWithClientCache, invalidateCacheByPrefix, getCachedData } from '@/lib/cache/client-query-cache'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 
-const STORAGE_KEY = 'lab_teacher_substitutions_v1'
-const OUTBOX_KEY = 'lab_pending_teacher_substitutions_outbox_v1'
+const STORAGE_KEY = getProjectScopedStorageKey('lab_teacher_substitutions_v1')
+const OUTBOX_KEY = getProjectScopedStorageKey('lab_pending_teacher_substitutions_outbox_v1')
 
 function getPendingOutbox(): FacultySubstitutionRecord[] {
   if (typeof window === 'undefined') return []

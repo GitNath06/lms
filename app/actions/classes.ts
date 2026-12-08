@@ -87,7 +87,7 @@ export async function getClassesAction(filter?: {
         grade: r.grade,
         section: r.section,
         stream_id: r.stream_id,
-        capacity: Number(r.capacity || 40),
+        capacity: Number(r.capacity),
         is_active: Boolean(r.is_active),
         created_at: r.created_at ? new Date(r.created_at).toISOString() : undefined,
       })),
@@ -120,6 +120,9 @@ export async function createClassAction(data: {
     const cleanName = data.name.trim()
     if (!cleanName) {
       return { success: false, error: 'Class name is required.' }
+    }
+    if (!Number.isInteger(data.capacity) || Number(data.capacity) < 1) {
+      return { success: false, error: 'Enter a valid class capacity.' }
     }
 
     const id = data.id?.trim().toLowerCase() || cleanName.toLowerCase().replace(/[^a-z0-9_-]/g, '-')
@@ -154,7 +157,7 @@ export async function createClassAction(data: {
         data.grade || null,
         data.section || null,
         data.stream_id ? data.stream_id.trim() : null,
-        data.capacity || 40,
+        data.capacity,
         data.is_active !== undefined ? data.is_active : true,
       ]
     )
@@ -171,7 +174,7 @@ export async function createClassAction(data: {
         grade: r.grade,
         section: r.section,
         stream_id: r.stream_id,
-        capacity: Number(r.capacity || 40),
+        capacity: Number(r.capacity),
         is_active: Boolean(r.is_active),
         created_at: new Date(r.created_at).toISOString(),
       },
@@ -233,7 +236,10 @@ export async function updateClassAction(
       updates.push(`stream_id = $${params.length}`)
     }
     if (data.capacity !== undefined) {
-      params.push(Number(data.capacity || 40))
+      if (!Number.isInteger(data.capacity) || data.capacity < 1) {
+        return { success: false, error: 'Enter a valid class capacity.' }
+      }
+      params.push(data.capacity)
       updates.push(`capacity = $${params.length}`)
     }
     if (data.is_active !== undefined) {
@@ -268,7 +274,7 @@ export async function updateClassAction(
         grade: r.grade,
         section: r.section,
         stream_id: r.stream_id,
-        capacity: Number(r.capacity || 40),
+        capacity: Number(r.capacity),
         is_active: Boolean(r.is_active),
         created_at: new Date(r.created_at).toISOString(),
       },

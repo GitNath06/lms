@@ -1,71 +1,61 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { broadcastSync, subscribeToSync } from '@/lib/sync-bus'
 import {
-  getInstitutionSetting,
+  getCalendarSettingsAction,
   updateInstitutionSetting,
 } from '@/app/actions/settings'
 import {
   getCachedData,
   setCachedData,
-  fetchWithClientCache,
 } from '@/lib/cache/client-query-cache'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
+import {
+  DEFAULT_CALENDAR_SETTINGS,
+  normalizeCalendarSettings,
+  type CalendarSettings,
+} from '@/lib/calendar-settings'
+export type { CalendarSettings } from '@/lib/calendar-settings'
 
-export interface CalendarSettings {
-  startDay: 'sun' | 'mon'
-  sundayWeekend: boolean
-  saturdayWeekend: boolean
-}
-
-const STORAGE_KEY = 'lmr_calendar_settings'
+const STORAGE_KEY = getProjectScopedStorageKey('lmr_calendar_settings')
 
 // Statutory baseline in Nepal: Saturday is statutory weekly off, Sunday is open
-const DEFAULT_SETTINGS: CalendarSettings = {
-  startDay: 'sun',
-  sundayWeekend: false,
-  saturdayWeekend: true,
-}
-
 function getInitialCalendarSettings(initialSettings?: CalendarSettings | null): CalendarSettings {
-  if (initialSettings && typeof initialSettings === 'object') {
-    return {
-      startDay: initialSettings.startDay || DEFAULT_SETTINGS.startDay,
-      sundayWeekend: typeof initialSettings.sundayWeekend === 'boolean' ? initialSettings.sundayWeekend : DEFAULT_SETTINGS.sundayWeekend,
-      saturdayWeekend: typeof initialSettings.saturdayWeekend === 'boolean' ? initialSettings.saturdayWeekend : DEFAULT_SETTINGS.saturdayWeekend,
-    }
+  if (initialSettings) {
+    return normalizeCalendarSettings(initialSettings)
   }
   if (typeof window !== 'undefined') {
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
       if (stored) {
-        const parsed = JSON.parse(stored)
-        if (parsed && typeof parsed === 'object') {
-          return {
-            startDay: parsed.startDay || DEFAULT_SETTINGS.startDay,
-            sundayWeekend: typeof parsed.sundayWeekend === 'boolean' ? parsed.sundayWeekend : DEFAULT_SETTINGS.sundayWeekend,
-            saturdayWeekend: typeof parsed.saturdayWeekend === 'boolean' ? parsed.saturdayWeekend : DEFAULT_SETTINGS.saturdayWeekend,
-          }
-        }
+        return normalizeCalendarSettings(JSON.parse(stored))
       }
-    } catch (e) {}
+    } catch (error) {
+      console.warn('[LMR] Ignoring invalid cached calendar settings:', error)
+    }
   }
-  return DEFAULT_SETTINGS
+  return DEFAULT_CALENDAR_SETTINGS
 }
-
-// Module-level deduplication cache
-let cachedSettingsPromise: Promise<CalendarSettings> | null = null
-let lastFetchTime = 0
-const CACHE_TTL = 30000 // 30 seconds
 
 export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
   const [settings, setSettings] = useState<CalendarSettings>(() => {
     const cached = getCachedData<CalendarSettings>('settings:calendar')
-    return cached || getInitialCalendarSettings(initialSettings)
+    if (cached) {
+      try {
+        return normalizeCalendarSettings(cached)
+      } catch (error) {
+        console.warn('[LMR] Ignoring invalid in-memory calendar settings:', error)
+      }
+    }
+    return getInitialCalendarSettings(initialSettings)
   })
   const [mounted, setMounted] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const pendingUpdate = useRef(false)
 
   // Reconcile if server-passed initialSettings changes
   useEffect(() => {
@@ -76,11 +66,14 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
           prev.sundayWeekend !== initialSettings.sundayWeekend ||
           prev.saturdayWeekend !== initialSettings.saturdayWeekend
         ) {
+          const normalized = normalizeCalendarSettings(initialSettings)
           try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(initialSettings))
-            setCachedData('settings:calendar', initialSettings)
-          } catch (e) {}
-          return initialSettings
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized))
+            setCachedData('settings:calendar', normalized)
+          } catch (error) {
+            console.warn('[LMR] Failed to cache initial calendar settings:', error)
+          }
+          return normalized
         }
         return prev
       })
@@ -92,25 +85,35 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
     let isMounted = true
     setMounted(true)
 
-    // A. Reconcile with PostgreSQL Single Source of Truth via Client Query Cache
-    fetchWithClientCache<CalendarSettings>(
-      'settings:calendar',
-      () => getInstitutionSetting<CalendarSettings>('calendar_settings', settings),
-      { staleTimeMs: 300_000 }
-    ).then((dbSettings) => {
-      if (isMounted && dbSettings) {
+    // A. Reconcile directly with PostgreSQL, bypassing process and client caches.
+    getCalendarSettingsAction().then((result) => {
+      if (!isMounted) return
+      if (!result.success) {
+        setLoadError(result.error)
+        console.error('[LMR] Could not load authoritative calendar settings:', result.error)
+        return
+      }
+
+      setLoadError(null)
+      const dbSettings = result.data
+      if (dbSettings) {
         setSettings((prev) => {
           if (JSON.stringify(prev) !== JSON.stringify(dbSettings)) {
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(dbSettings))
               setCachedData('settings:calendar', dbSettings)
-            } catch (e) {}
+            } catch (error) {
+              console.warn('[LMR] Failed to cache authoritative calendar settings:', error)
+            }
             return dbSettings
           }
           return prev
         })
       }
-    }).catch(() => {})
+    }).catch((error) => {
+      setLoadError('Institutional calendar settings could not be verified.')
+      console.error('[LMR] Could not load authoritative calendar settings:', error)
+    })
 
     // B. Supabase Realtime Subscription (Instant Multi-Device Sync)
     let channel: any = null
@@ -134,12 +137,22 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
           },
           (payload: any) => {
             if (payload.new && payload.new.value && isMounted) {
-              const remote = payload.new.value as CalendarSettings
+              let remote: CalendarSettings
+              try {
+                remote = normalizeCalendarSettings(payload.new.value)
+              } catch (error) {
+                console.error('[LMR] Ignoring invalid realtime calendar settings:', error)
+                return
+              }
+
               setSettings(remote)
+              setLoadError(null)
               try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(remote))
                 setCachedData('settings:calendar', remote)
-              } catch (e) {}
+              } catch (error) {
+                console.warn('[LMR] Failed to cache realtime calendar settings:', error)
+              }
             }
           }
         )
@@ -151,15 +164,23 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
       try {
         const stored = localStorage.getItem(STORAGE_KEY)
         if (stored && isMounted) {
-          setSettings(JSON.parse(stored))
+          setSettings(normalizeCalendarSettings(JSON.parse(stored)))
         }
-      } catch (err) {}
+      } catch (error) {
+        console.warn('[LMR] Ignoring invalid cross-tab calendar settings:', error)
+      }
     }
 
     window.addEventListener('storage', handleSync)
     window.addEventListener('lmr_settings_updated', handleSync)
     const unsubBus = subscribeToSync('settings', (msg) => {
-      if (msg && msg.payload && isMounted) setSettings(msg.payload)
+      if (msg && msg.payload && isMounted) {
+        try {
+          setSettings(normalizeCalendarSettings(msg.payload))
+        } catch (error) {
+          console.error('[LMR] Ignoring invalid synchronized calendar settings:', error)
+        }
+      }
     })
 
     return () => {
@@ -177,6 +198,14 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
   // 2. Authoritative Settings Mutation
   const updateSettings = useCallback(
     async (newSettings: Partial<CalendarSettings>) => {
+      if (pendingUpdate.current) {
+        return { success: false, error: 'A calendar policy update is already in progress.' }
+      }
+
+      pendingUpdate.current = true
+      setIsSaving(true)
+      const previous = settings
+
       // Auto-align startDay with sundayWeekend
       let computedStartDay = newSettings.startDay || settings.startDay
       if (newSettings.sundayWeekend !== undefined && newSettings.startDay === undefined) {
@@ -189,29 +218,44 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
         startDay: computedStartDay,
       }
 
-      // Optimistic local update
-      setSettings(updated)
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-        setCachedData('settings:calendar', updated)
+      const publishLocalSettings = (next: CalendarSettings) => {
+        setSettings(next)
+        try {
+          setCachedData('settings:calendar', next)
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+        } catch (error) {
+          console.warn('[LMR] Failed to synchronize calendar settings locally:', error)
+        }
         window.dispatchEvent(new Event('lmr_settings_updated'))
-        broadcastSync('settings', updated)
-      } catch (e) {
-        console.warn('Failed to save calendar settings locally', e)
+        broadcastSync('settings', next)
       }
 
-      // Invalidate module cache
-      cachedSettingsPromise = Promise.resolve(updated)
-      lastFetchTime = Date.now()
-
-      // Authoritative remote persistence in PostgreSQL
       try {
+        // Optimistically update, but roll back every local cache if PostgreSQL rejects the write.
+        publishLocalSettings(updated)
         const res = await updateInstitutionSetting('calendar_settings', updated)
         if (!res.success) {
-          console.warn('[LMR] Remote settings update warning:', res.error)
+          publishLocalSettings(previous)
+          setLoadError(res.error || 'Calendar policy could not be saved.')
+          return {
+            success: false,
+            error: res.error || 'Calendar policy could not be saved.',
+          }
         }
-      } catch (err) {
-        console.error('[LMR] Remote updateInstitutionSetting failed:', err)
+
+        setLoadError(null)
+        return { success: true }
+      } catch (error) {
+        publishLocalSettings(previous)
+        const message = error instanceof Error ? error.message : 'Calendar policy could not be saved.'
+        setLoadError(message)
+        return {
+          success: false,
+          error: message,
+        }
+      } finally {
+        pendingUpdate.current = false
+        setIsSaving(false)
       }
     },
     [settings]
@@ -220,6 +264,8 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
   return {
     settings,
     mounted,
+    isSaving,
+    loadError,
     updateSettings,
     startDay: settings.startDay,
     sundayWeekend: settings.sundayWeekend,

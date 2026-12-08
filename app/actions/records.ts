@@ -324,7 +324,7 @@ export async function getPracticalRecords(
         }
 
         // Spec-driven Sorting & Universal Tiebreakers (Requirements B, E, F, H)
-        const sortKey = filters.sortKey
+        const sortKey = filters.sortKey || 'date'
         const sortDirection = filters.sortDirection || 'desc'
         const colSpec = practicalReportSpec.columns.find((c) => c.id === sortKey)
 
@@ -344,10 +344,11 @@ export async function getPracticalRecords(
           })
         }
 
-        // Universal deterministic tiebreaker
+        // Universal deterministic tiebreaker: Latest First by Date, Period, and Created At
         if (sortKey !== 'date') {
           query = query.order('date', { ascending: false })
         }
+        query = query.order('period_label', { ascending: false })
         if (sortKey !== 'created_at') {
           query = query.order('created_at', { ascending: false })
         }
@@ -499,7 +500,7 @@ export async function getPracticalRecords(
           }
         }
 
-        sql += ` ORDER BY pl.date DESC, pl.created_at DESC`
+        sql += ` ORDER BY pl.date DESC, pl.period_label DESC, pl.created_at DESC`
         const dbRes = await pool.query(sql, pgParams)
         rawRecords = dbRes.rows
         totalCount = dbRes.rows.length

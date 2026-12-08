@@ -172,7 +172,7 @@ export async function signIn(formData: FormData) {
             code: r.subject_code || r.subject_id || '',
             title: r.subject_name || r.subject_code || 'Subject',
             grade: r.class_name || r.class_id || '',
-            labId: r.default_lab_id || 'comp',
+            labId: r.default_lab_id || '',
             labName: r.lab_name || 'Laboratory',
           })).filter((s: any) => Boolean(s.code))
         } catch (csErr) {
@@ -908,6 +908,10 @@ export async function updateCurrentUserPhoto(photoUrl: string | null) {
       finalPhotoUrl = await uploadProfilePhotoToStorage(scope.userId, finalPhotoUrl)
     }
 
+    if (finalPhotoUrl) {
+      finalPhotoUrl = `${finalPhotoUrl.split('?')[0]}?v=${Date.now()}`
+    }
+
     await pool.query(
       `
       UPDATE public.profiles
@@ -922,7 +926,8 @@ export async function updateCurrentUserPhoto(photoUrl: string | null) {
 
     revalidatePath('/', 'layout')
     revalidatePath('/admin')
-    return { success: true }
+    revalidatePath('/profile')
+    return { success: true, photo_url: finalPhotoUrl || undefined }
   } catch (err: any) {
     console.error('Error updating current user photo:', err)
     return { success: false, error: err.message || 'Failed to update profile photo.' }

@@ -1,3 +1,5 @@
+import '../scripts/lib/require-dev-supabase-target.mjs'
+
 import fs from 'node:fs'
 import { getPgPool } from '../lib/db.ts'
 

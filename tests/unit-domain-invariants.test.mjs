@@ -12,6 +12,8 @@ import {
   evaluateDateSuspension,
 } from '../lib/calendar-policy.ts'
 
+import { DEFAULT_HOLIDAYS } from '../lib/master-data.ts'
+
 import {
   createHandshakeTicket,
   verifyHandshakeTicket,
@@ -98,10 +100,18 @@ describe('Tier 1: Pure Domain Invariants Suite (Zero-DB, In-Memory)', () => {
 
     it('evaluateDateSuspension detects gazetted public holidays from master list (e.g. Bada Dashain)', () => {
       // 2026-10-14 falls inside Bada Dashain Vacation (Oct 10 - Oct 22)
-      const holidayStatus = evaluateDateSuspension('2026-10-14')
+      const holidayStatus = evaluateDateSuspension('2026-10-14', DEFAULT_HOLIDAYS)
       assert.equal(holidayStatus.isSuspended, true)
       assert.equal(holidayStatus.type, 'holiday')
       assert.ok(holidayStatus.title?.includes('Dashain'))
+    })
+
+    it('does not inject built-in holidays when the institution has configured none', () => {
+      const status = evaluateDateSuspension('2026-10-11', [], {
+        sundayWeekend: false,
+        saturdayWeekend: true,
+      })
+      assert.equal(status.isSuspended, false)
     })
   })
 

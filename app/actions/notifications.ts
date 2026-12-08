@@ -298,16 +298,16 @@ export async function dispatchIncidentEmailAlert(incident: any, isEscalated = fa
       ]
     }
 
-    const labName =
-      incident.lab_id === 'comp'
-        ? 'Computer Engineering Lab'
-        : incident.lab_id === 'phys'
-        ? 'Physics Laboratory'
-        : incident.lab_id === 'chem'
-        ? 'Chemistry Laboratory'
-        : incident.lab_id === 'bio'
-        ? 'Biology Laboratory'
-        : `${incident.lab_id?.toUpperCase() || 'Academic'} Lab`
+    let labName = String(incident.lab_id || 'Laboratory')
+    try {
+      const labResult = await getPgPool().query(
+        'SELECT name FROM public.labs WHERE id = $1',
+        [incident.lab_id]
+      )
+      labName = labResult.rows[0]?.name || labName
+    } catch (error) {
+      console.error(`Failed to resolve facility name for incident alert ${incident.id || ''}:`, error)
+    }
 
     const incidentPayload = {
       id: incident.id || `inc-${Date.now()}`,

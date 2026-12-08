@@ -13,9 +13,11 @@ import { formatToNepaliMiti } from '@/lib/nepali-date'
 interface PrintMaintenanceViewProps {
   data: MaintenanceOverviewData
   labId: string
+  fromDate?: string
+  toDate?: string
 }
 
-export default function PrintMaintenanceView({ data, labId }: PrintMaintenanceViewProps) {
+export default function PrintMaintenanceView({ data, labId, fromDate, toDate }: PrintMaintenanceViewProps) {
   const [densityMode, setDensityMode] = useState<PrintDensityMode>('detailed')
 
   React.useEffect(() => {
@@ -27,18 +29,11 @@ export default function PrintMaintenanceView({ data, labId }: PrintMaintenanceVi
     }
   }, [])
 
-  const labDisplayName =
-    labId === 'comp'
-      ? 'Computer Engineering Lab 01'
-      : labId === 'phys'
-      ? 'Physics Laboratory'
-      : labId === 'chem'
-      ? 'Chemistry Laboratory'
-      : labId === 'bio'
-      ? 'Biology Laboratory'
-      : labId === 'elec'
-      ? 'Electronics Laboratory'
-      : 'All Institutional Laboratories (Consolidated)'
+  const labDisplayName = labId === 'all'
+    ? 'All Institutional Laboratories (Consolidated)'
+    : data.health_matrix.find((lab) => lab.lab_id === labId)?.lab_name ||
+      data.logs.find((log) => log.lab_id === labId)?.lab_name ||
+      labId
 
   const logs = data?.logs || []
 
@@ -119,6 +114,11 @@ export default function PrintMaintenanceView({ data, labId }: PrintMaintenanceVi
           </div>
 
           <div className="text-right text-xs">
+            {(fromDate || toDate) && (
+              <div className="text-zinc-700 font-semibold mb-1">
+                Filter: {fromDate ? `From ${fromDate}` : ''} {toDate ? `To ${toDate}` : ''}
+              </div>
+            )}
             <div>
               Total Completed Servicing Records: <strong>{logs.length}</strong>
             </div>

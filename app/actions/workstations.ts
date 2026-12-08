@@ -100,7 +100,7 @@ export async function getWorkstationBoardData(targetLabId: string = 'comp'): Pro
     .eq('id', targetLabId)
     .single()
 
-  const labName = labData?.name || 'Computer Lab'
+  const labName = labData?.name || targetLabId
 
   // 2. Fetch Active Categories
   const { data: categoriesData, error: catErr } = await supabase
@@ -954,7 +954,7 @@ export async function getDiagnosticsTriageData(targetLabId: string = 'comp'): Pr
     .eq('id', targetLabId)
     .single()
 
-  const labName = labData?.name || 'Computer Lab'
+  const labName = labData?.name || targetLabId
 
   // 2. Fetch Active Categories
   const { data: categoriesData } = await supabase

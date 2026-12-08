@@ -18,10 +18,11 @@ export type { LabIncidentRecord, LabNotificationRecord }
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { fetchWithClientCache, invalidateCacheByPrefix, getCachedData } from '@/lib/cache/client-query-cache'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 
-const INCIDENTS_KEY = 'lab_incidents_v1'
-const NOTIFS_KEY = 'lab_notifications_v1'
-const OUTBOX_KEY = 'lab_pending_incidents_outbox_v1'
+const INCIDENTS_KEY = getProjectScopedStorageKey('lab_incidents_v1')
+const NOTIFS_KEY = getProjectScopedStorageKey('lab_notifications_v1')
+const OUTBOX_KEY = getProjectScopedStorageKey('lab_pending_incidents_outbox_v1')
 
 function getPendingOutbox(): LabIncidentRecord[] {
   if (typeof window === 'undefined') return []

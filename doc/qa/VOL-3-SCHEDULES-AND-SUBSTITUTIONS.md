@@ -473,4 +473,3 @@
   3. Broadcasts institutional holiday alert to all faculty profiles.
 * **Layer 4: PostgreSQL & Audit Invariant**:
   * Rows inserted in `public.notifications` for all active faculty profiles with category `holiday_alert`.
-

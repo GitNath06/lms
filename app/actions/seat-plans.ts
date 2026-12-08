@@ -84,7 +84,7 @@ async function _internalGetLabSeatPlan(params: {
     const className = canonicalClass?.name || params.classId
 
     const { data: labData } = await supabase.from('labs').select('id, name').eq('id', params.labId).single()
-    const labName = labData?.name || 'Computer Laboratory'
+    const labName = labData?.name || params.labId
 
     // 2. Resolve academic year
     let targetYearId = params.academicYearId

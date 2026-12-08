@@ -329,7 +329,7 @@ export async function getLiveSessionContext(
         subjectCode: sub?.code || '',
         subjectName: sub?.name || '',
         labId: sched.lab_id,
-        labName: lab?.name || 'Computer Laboratory',
+        labName: lab?.name || sched.lab_id,
         academicYearId,
         academicYearName: ay?.name || '2083 B.S. (2026/27 A.D.)',
         sessionTeacherId: sched.teacher_id,

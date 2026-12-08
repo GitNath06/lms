@@ -41,7 +41,7 @@ export function WorkstationReliabilityTab() {
             Workstations Monitored
           </span>
           <span className="font-heading text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-white tabular-nums mt-1">
-            {report?.total_workstations || 0}
+            {report ? report.total_workstations : '—'}
           </span>
         </div>
 
@@ -50,7 +50,7 @@ export function WorkstationReliabilityTab() {
             Overall Hardware Uptime
           </span>
           <span className="font-heading text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
-            {report?.overall_uptime_pct || 98}%
+            {report?.overall_uptime_pct == null ? '—' : `${report.overall_uptime_pct}%`}
           </span>
         </div>
 
@@ -59,7 +59,7 @@ export function WorkstationReliabilityTab() {
             Mean Time to Resolution (MTTR)
           </span>
           <span className="font-heading text-xl sm:text-2xl font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums mt-1">
-            {report?.overall_mttr_hours || 4.2}h
+            {report?.overall_mttr_hours == null ? '—' : `${report.overall_mttr_hours}h`}
           </span>
         </div>
 
@@ -68,7 +68,7 @@ export function WorkstationReliabilityTab() {
             Active Flagged Faults
           </span>
           <span className="font-heading text-xl sm:text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums mt-1">
-            {report?.faulty_count || 0}
+            {report ? report.faulty_count : '—'}
           </span>
         </div>
       </div>
@@ -94,7 +94,9 @@ export function WorkstationReliabilityTab() {
           </div>
         ) : (report?.hotspot_workstations || []).length === 0 ? (
           <div className="text-center py-8 text-zinc-500 dark:text-slate-400 text-xs">
-            Zero recurrent fault hotspots detected! All 34 workstations are performing within nominal thresholds.
+            {report?.total_workstations
+              ? `Zero recurrent fault hotspots detected! All ${report.total_workstations} active workstations are performing within nominal thresholds.`
+              : 'No active workstations are configured for this facility.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

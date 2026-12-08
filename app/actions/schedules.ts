@@ -788,20 +788,6 @@ export async function resetSchedulesToMaster(): Promise<{ success: boolean; coun
     try {
       await client.query('BEGIN')
 
-      // Ensure the 3 standard institutional labs exist in public.labs
-      const standardLabs = [
-        { id: 'comp', name: 'Computer Lab', code: 'COMP', type: 'computer_lab', capacity: 48 },
-        { id: 'phys', name: 'Physics Lab', code: 'PHYS', type: 'physics_lab', capacity: 38 },
-        { id: 'chem', name: 'Chemistry Lab', code: 'CHEM', type: 'chemistry_lab', capacity: 40 },
-      ]
-      for (const lab of standardLabs) {
-        await client.query(`
-          INSERT INTO public.labs (id, name, code, type, capacity, status, is_active)
-          VALUES ($1, $2, $3, $4, $5, 'Operational', true)
-          ON CONFLICT (id) DO NOTHING;
-        `, [lab.id, lab.name, lab.code, lab.type, lab.capacity])
-      }
-
       // Reset all schedules to default 'scheduled' status and clear skipped metadata
       const updateRes = await client.query(`
         UPDATE public.schedules

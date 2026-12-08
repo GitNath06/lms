@@ -1,7 +1,14 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import fs from 'node:fs'
 import path from 'node:path'
 import pg from 'pg'
 import { createClient } from '@supabase/supabase-js'
+
+if (!process.argv.includes('--allow-demo-seed')) {
+  console.error('Refusing to run the legacy demo database setup. Pass --allow-demo-seed only for an intentional demo database.')
+  process.exit(1)
+}
 
 // 1. Load Environment Variables (.env.local, fallback to .env)
 function loadEnv() {

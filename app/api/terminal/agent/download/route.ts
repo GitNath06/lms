@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getServerUserScope } from '@/lib/context/server-user-scope'
@@ -74,11 +75,15 @@ export async function GET(req: NextRequest) {
   // Inject runtime constants into batch script
   const customizedBat = batTemplate
     .replace(
-      'if "%SERVER_URL%"=="" set "SERVER_URL=http://localhost:3000"',
+      'set "SERVER_URL="',
       `set "SERVER_URL=${serverUrl}"`
     )
     .replace('if "%LAB_ID%"=="" set "LAB_ID=comp"', `set "LAB_ID=${labId}"`)
     .replace('if "%PAIRING_TOKEN%"=="" set "PAIRING_TOKEN="', `set "PAIRING_TOKEN=${pairingToken}"`)
+
+  if (customizedBat.includes('set "SERVER_URL="')) {
+    return new NextResponse('Unable to configure the LabSync server URL in the installer.', { status: 500 })
+  }
 
   return new NextResponse(customizedBat, {
     headers: {

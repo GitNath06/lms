@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useMemo } from 'react'
+import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import {
   Calendar,
@@ -11,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CalendarDays,
+  HelpCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import AdvancedCalendar from './advanced-calendar'
@@ -45,6 +47,10 @@ export default function SchedulesClient({
   const { now } = useLiveSchedule()
   const { routines, addSession, requestSlotBooking } = useRoutineState()
   const { faculty: infraFaculty, labs: infraLabs } = useInfrastructureState()
+  const defaultBookingLab = infraLabs.find((lab) => lab.status === 'Operational')
+  const defaultBookingLabCategory = defaultBookingLab?.type
+    ? defaultBookingLab.type.replace(/_lab$/, '').replace(/_/g, ' ')
+    : ''
   const { startDay, settings: activeCalendarSettings } = useCalendarSettings(initialSettings)
 
   // Fetch Current User Profile if not passed from server
@@ -338,6 +344,14 @@ export default function SchedulesClient({
             </button>
           </div>
 
+          <Link
+            href="/guide?chapter=visual-schedules"
+            className="hidden sm:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700/70 transition-colors shrink-0"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+            <span>Guide</span>
+          </Link>
+
           <Button
             variant="outline"
             size="sm"
@@ -403,8 +417,8 @@ export default function SchedulesClient({
           timeSlot: '10:10 - 11:00',
           slotId: 't2',
           span: 1,
-          subjectCode: 'COMP-12',
-          subjectTitle: 'Data Structures & Algorithms Lab',
+          subjectCode: '',
+          subjectTitle: '',
           grade: 'Class 12',
           gradeKey: 'class-12',
           teacher: isTeacher ? (currentUser?.full_name || 'Practical Subject Teacher') : 'Assigned Subject Teacher',
@@ -412,10 +426,10 @@ export default function SchedulesClient({
           date: startDayInfo?.dateStr,
           specificDate: startDayInfo?.dateStr,
           isAdHoc: true,
-          lab: 'Computer Lab',
-          labKey: 'comp',
-          defaultStudents: 38,
-          category: 'Computer',
+          lab: defaultBookingLab?.name || '',
+          labKey: defaultBookingLab?.id || '',
+          defaultStudents: defaultBookingLab?.capacity || 0,
+          category: defaultBookingLabCategory,
           dotColor: 'bg-indigo-500',
           badgeColor: 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700',
           accentColor: 'border-l-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 text-zinc-950 dark:text-white',

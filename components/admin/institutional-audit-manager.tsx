@@ -36,6 +36,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Select } from '@/components/ui/select'
 import { getAuditLogs } from '@/app/actions/audit'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import type { AuditLogItem, AuditAction, AuditEntityType } from '@/types/audit'
 import { getNepaliDate } from '@/lib/nepali-date'
 import {
@@ -140,7 +141,10 @@ function getRoleBadge(role: string) {
  * Filters out low-level plumbing (span, created_at) and presents
  * real-world operational changes in clean, institutional UI.
  */
-function renderAuditTableSummary(log: AuditLogItem) {
+function renderAuditTableSummary(
+  log: AuditLogItem,
+  facilities: Array<{ id: string; name: string; code?: string }>
+) {
   const changes = log.changes
   if (!changes) {
     return <span className="text-zinc-400 font-sans text-xs">System state recorded</span>
@@ -172,7 +176,7 @@ function renderAuditTableSummary(log: AuditLogItem) {
     const subject = after.subject_name || before.subject_name || log.entity_label
     const batch = after.batch_name || before.batch_name
     const timeRange = after.start_time && after.end_time ? `${after.start_time} – ${after.end_time}` : after.time_slot
-    const labName = resolveLabName(after.lab_id || before.lab_id)
+    const labName = resolveLabName(after.lab_id || before.lab_id, facilities)
     const teacher = after.metadata?.teacher || after.teacher_id
 
     return (
@@ -320,8 +324,8 @@ function renderAuditTableSummary(log: AuditLogItem) {
   return (
     <div className="text-xs text-zinc-600 dark:text-zinc-300 space-y-0.5">
       {displayKeys.slice(0, 2).map((k) => {
-        const prevFmt = formatAuditValue(k, before[k])
-        const nextFmt = formatAuditValue(k, after[k])
+        const prevFmt = formatAuditValue(k, before[k], facilities)
+        const nextFmt = formatAuditValue(k, after[k], facilities)
         return (
           <div key={k} className="flex items-center gap-1.5 flex-wrap">
             <strong className="text-zinc-800 dark:text-zinc-200 font-medium text-[11px]">
@@ -351,6 +355,7 @@ function renderAuditTableSummary(log: AuditLogItem) {
 }
 
 export function InstitutionalAuditManager() {
+  const { labs } = useInfrastructureState()
   const [logs, setLogs] = useState<AuditLogItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -445,7 +450,7 @@ export function InstitutionalAuditManager() {
   // Compute executive guidance and action advice
   const guidance = useMemo(() => {
     if (!inspectingLog) return null
-    return generateOperationalGuidance(inspectingLog)
+    return generateOperationalGuidance(inspectingLog, labs)
   }, [inspectingLog])
 
   return (
@@ -638,7 +643,7 @@ export function InstitutionalAuditManager() {
 
                       {/* Change Summary (High-Signal Executive Representation) */}
                       <td className="py-2.5 px-4">
-                        {renderAuditTableSummary(log)}
+                        {renderAuditTableSummary(log, labs)}
                       </td>
 
                       {/* Action CTA: Inspect Diff */}
@@ -877,8 +882,8 @@ export function InstitutionalAuditManager() {
                       <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                         {primaryRows.map((row) => {
                           const humanLabel = getHumanFieldLabel(row.key)
-                          const prevFmt = formatAuditValue(row.key, row.prevVal)
-                          const nextFmt = formatAuditValue(row.key, row.nextVal)
+                          const prevFmt = formatAuditValue(row.key, row.prevVal, labs)
+                          const nextFmt = formatAuditValue(row.key, row.nextVal, labs)
 
                           return (
                             <div

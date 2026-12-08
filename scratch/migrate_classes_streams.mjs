@@ -1,3 +1,5 @@
+import '../scripts/lib/require-dev-supabase-target.mjs'
+
 import pg from 'pg'
 const { Pool } = pg
 

@@ -27,10 +27,12 @@ import {
   ArrowRight,
   ShieldCheck,
   Check,
+  Info,
 } from 'lucide-react'
-import { updateTeacherProfile, updateTeacherAvatar } from '@/app/actions/profile'
+import { updateTeacherProfile, updateTeacherAvatar, type AssignedClassSubject } from '@/app/actions/profile'
 import { compressImage } from '@/lib/image-compress'
 import { clearUserScopeCache } from '@/hooks/use-user-scope'
+import { getCachedData, setCachedData, invalidateCacheByPrefix } from '@/lib/cache/client-query-cache'
 import {
   changeCurrentPassword,
   initiateDualOtpEmailChange,
@@ -44,9 +46,14 @@ import type { UserScopeContext } from '@/lib/context/user-scope'
 interface TeacherProfileFormProps {
   initialProfile: UserProfile
   userScope?: UserScopeContext
+  assignedClassSubjects?: AssignedClassSubject[]
 }
 
-export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfileFormProps) {
+export function TeacherProfileForm({
+  initialProfile,
+  userScope,
+  assignedClassSubjects = [],
+}: TeacherProfileFormProps) {
   const router = useRouter()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -61,6 +68,17 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
   )
   const [isAvatarUploading, setIsAvatarUploading] = useState(false)
   const [avatarMessage, setAvatarMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  // Listen for real-time photo update events across navbar/profile
+  useEffect(() => {
+    const handler = (e: any) => {
+      if (e.detail && 'photo_url' in e.detail) {
+        setAvatarUrl(e.detail.photo_url)
+      }
+    }
+    window.addEventListener('profile-photo-updated', handler)
+    return () => window.removeEventListener('profile-photo-updated', handler)
+  }, [])
 
   // Form Fields - Bio & Identity
   const [honorific, setHonorific] = useState(initialProfile.honorific || '')
@@ -91,6 +109,21 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
 
   const isAccountPending =
     initialProfile.approval_status === 'pending' || Boolean(userScope?.isPending)
+
+  // Canonical cohorts and laboratories derived from assignedClassSubjects and userScope
+  const assignedCohorts = Array.from(
+    new Set([
+      ...(assignedClassSubjects || []).map((cs) => cs.class_name),
+      ...(userScope?.assignedClasses || []),
+    ].filter(Boolean))
+  )
+
+  const assignedLabs = Array.from(
+    new Set([
+      ...(assignedClassSubjects || []).map((cs) => cs.lab_name || cs.default_lab_id),
+      ...(userScope?.assignedLabIds || []),
+    ].filter(Boolean))
+  )
 
   // -------------------------------------------------------------
   // CREDENTIALS STATE: Password Change
@@ -162,8 +195,23 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
       const res = await updateTeacherAvatar(compressedWebP)
       if (res.success) {
         setAvatarUrl(res.photo_url || compressedWebP)
+        const newUrl = res.photo_url || compressedWebP
+        setAvatarUrl(newUrl)
         setAvatarMessage({ type: 'success', text: 'Profile picture updated successfully.' })
         clearUserScopeCache()
+
+        const cached = getCachedData<any>('auth:current-user-profile')
+        if (cached) {
+          setCachedData('auth:current-user-profile', {
+            ...cached,
+            photo_url: newUrl,
+            avatar_url: newUrl,
+          })
+        }
+        invalidateCacheByPrefix('bootstrap')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('profile-photo-updated', { detail: { photo_url: newUrl } }))
+        }
         router.refresh()
       } else {
         setAvatarMessage({ type: 'error', text: res.error || 'Failed to upload photo.' })
@@ -184,6 +232,19 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
         setAvatarUrl(null)
         setAvatarMessage({ type: 'success', text: 'Profile picture removed.' })
         clearUserScopeCache()
+
+        const cached = getCachedData<any>('auth:current-user-profile')
+        if (cached) {
+          setCachedData('auth:current-user-profile', {
+            ...cached,
+            photo_url: null,
+            avatar_url: null,
+          })
+        }
+        invalidateCacheByPrefix('bootstrap')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('profile-photo-updated', { detail: { photo_url: null } }))
+        }
         router.refresh()
       } else {
         setAvatarMessage({ type: 'error', text: res.error || 'Failed to remove photo.' })
@@ -656,8 +717,8 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
                   <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
                     <div className="text-[10px] font-mono text-zinc-400 uppercase font-semibold">Assigned Cohorts & Classes</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {userScope && userScope.assignedClasses.length > 0 ? (
-                        userScope.assignedClasses.map((cls) => (
+                      {assignedCohorts.length > 0 ? (
+                        assignedCohorts.map((cls) => (
                           <span key={cls} className="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-semibold">
                             {cls}
                           </span>
@@ -671,8 +732,8 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
                   <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 space-y-1.5">
                     <div className="text-[10px] font-mono text-zinc-400 uppercase font-semibold">Designated Laboratories</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {userScope && userScope.assignedLabIds.length > 0 ? (
-                        userScope.assignedLabIds.map((lab) => (
+                      {assignedLabs.length > 0 ? (
+                        assignedLabs.map((lab) => (
                           <span key={lab} className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono text-xs font-semibold uppercase">
                             {lab}
                           </span>
@@ -684,16 +745,45 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
                   </div>
                 </div>
 
-                {/* Assigned Subjects Table */}
-                {userScope && userScope.assignedSubjects.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono text-zinc-400 uppercase font-semibold">Curricular Practical Subjects</div>
+                {/* Assigned Subjects List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[10px] font-mono text-zinc-400 uppercase font-semibold">
+                      Curricular Practical Subjects ({assignedClassSubjects.length > 0 ? assignedClassSubjects.length : (userScope?.assignedSubjects?.length || 0)})
+                    </div>
+                    {assignedClassSubjects.length > 0 && (
+                      <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400 font-medium">
+                        Active Curriculum Allocation
+                      </span>
+                    )}
+                  </div>
+
+                  {assignedClassSubjects.length > 0 ? (
+                    <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
+                      {assignedClassSubjects.map((sub) => (
+                        <div key={sub.id} className="p-2.5 flex items-center justify-between text-xs bg-zinc-50/50 dark:bg-zinc-900/30 hover:bg-zinc-100/50 dark:hover:bg-zinc-800/40 transition-colors">
+                          <div className="space-y-0.5">
+                            <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                              <span className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">{sub.subject_code}</span>
+                              <span>{sub.subject_name}</span>
+                            </div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Class: <span className="font-medium text-zinc-700 dark:text-zinc-300">{sub.class_name}</span> • Facility: <span className="font-medium text-zinc-700 dark:text-zinc-300">{sub.lab_name}</span>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium border border-indigo-500/20">
+                            {sub.default_lab_id}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : userScope?.assignedSubjects && userScope.assignedSubjects.length > 0 ? (
                     <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
                       {userScope.assignedSubjects.map((sub, idx) => (
                         <div key={idx} className="p-2.5 flex items-center justify-between text-xs bg-zinc-50/50 dark:bg-zinc-900/30">
                           <div className="space-y-0.5">
                             <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                              <span className="font-mono text-indigo-600 dark:text-indigo-400">{sub.code}</span>
+                              <span className="font-mono text-indigo-600 dark:text-indigo-400 font-bold">{sub.code}</span>
                               <span>{sub.title}</span>
                             </div>
                             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -706,8 +796,12 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
                         </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/40 border border-dashed border-zinc-300 dark:border-zinc-800 text-center text-xs text-zinc-400">
+                      No specific curriculum units currently assigned. Curriculum assignments are configured by administrators in Super Admin Control → Academic Curriculum.
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -1151,87 +1245,117 @@ export function TeacherProfileForm({ initialProfile, userScope }: TeacherProfile
             </div>
           )}
 
-          {/* Curricular Specializations & Preferences Section */}
+          {/* Canonical Assigned Classes & Subjects Card */}
           <div className="glass-card p-5 space-y-4">
-            <div className="flex items-center gap-2 text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider font-mono">
-              <BookOpen className="h-4 w-4 text-emerald-500" />
-              <span>Curricular Specializations & Practical Focus</span>
+            <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80 pb-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider font-mono">
+                <GraduationCap className="h-4 w-4 text-indigo-500" />
+                <span>Assigned Classes & Curricular Subjects</span>
+              </div>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                Official Roster
+              </span>
             </div>
 
-            {/* Tag chips */}
-            <div className="space-y-2">
-              <label className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase font-semibold">
-                Practical Subject Focus
-              </label>
-              <div className="flex flex-wrap gap-2 items-center">
-                {specializations.map((spec) => (
-                  <span
-                    key={spec}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+            {assignedClassSubjects.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {assignedClassSubjects.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 flex flex-col justify-between gap-2 transition-all hover:border-indigo-500/40"
                   >
-                    <span>{spec}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSpec(spec)}
-                      className="hover:text-rose-500 text-zinc-400 transition-colors cursor-pointer text-xs font-bold"
-                      title="Remove specialization"
-                    >
-                      &times;
-                    </button>
-                  </span>
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-heading font-extrabold text-xs text-zinc-900 dark:text-zinc-100">
+                          {item.class_name}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                          {item.subject_code}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 font-medium mt-1">
+                        {item.subject_name}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                      <span>Lab Scope:</span>
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-300">{item.lab_name}</span>
+                    </div>
+                  </div>
                 ))}
               </div>
+            ) : userScope?.assignedSubjects && userScope.assignedSubjects.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {userScope.assignedSubjects.map((item, idx) => (
+                  <div
+                    key={`${item.code}-${idx}`}
+                    className="p-3.5 rounded-2xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 flex flex-col justify-between gap-2 transition-all hover:border-indigo-500/40"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-heading font-extrabold text-xs text-zinc-900 dark:text-zinc-100">
+                          {item.grade || 'Assigned Class'}
+                        </span>
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                          {item.code}
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 font-medium mt-1">
+                        {item.title}
+                      </p>
+                    </div>
 
-              <div className="flex items-center gap-2 pt-1 max-w-md">
-                <input
-                  type="text"
-                  value={newSpecInput}
-                  onChange={(e) => setNewSpecInput(e.target.value)}
-                  placeholder="Add subject (e.g. Chemistry Lab, Class 12 CS)"
-                  className="flex-1 px-3 py-2 text-base sm:text-xs min-h-[40px] rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700/80 text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddSpec}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 transition-colors cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Focus</span>
-                </button>
+                    <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                      <span>Lab Scope:</span>
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-300">{item.labName || 'Laboratory'}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
+            ) : (
+              <div className="p-6 rounded-2xl bg-zinc-50/50 dark:bg-zinc-900/30 border border-dashed border-zinc-300 dark:border-zinc-800 text-center space-y-2">
+                <Info className="h-6 w-6 text-zinc-400 mx-auto" />
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  No subjects assigned yet — contact Lab In-Charge or Admin
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
+                  Subject and class assignments are allocated via the Institutional Class Curriculum Manager.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Notification Settings */}
+          <div className="glass-card p-5 space-y-4">
+            <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase font-semibold flex items-center gap-1.5 border-b border-zinc-100 dark:border-zinc-800/80 pb-3">
+              <Bell className="h-4 w-4 text-zinc-400" />
+              <span>Operational Reminders & Alerts</span>
             </div>
 
-            {/* Notification Settings */}
-            <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/60 space-y-3">
-              <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase font-semibold flex items-center gap-1.5">
-                <Bell className="h-3 w-3 text-zinc-400" />
-                <span>Operational Reminders & Alerts</span>
-              </div>
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyConflicts}
+                onChange={(e) => setNotifyConflicts(e.target.checked)}
+                className="h-4 w-4 rounded text-indigo-600 border-zinc-300 dark:border-zinc-700 focus:ring-indigo-500"
+              />
+              <span className="text-xs text-zinc-700 dark:text-zinc-300">
+                Notify me of timetable collisions or room double-booking alerts
+              </span>
+            </label>
 
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifyConflicts}
-                  onChange={(e) => setNotifyConflicts(e.target.checked)}
-                  className="h-4 w-4 rounded text-indigo-600 border-zinc-300 dark:border-zinc-700 focus:ring-indigo-500"
-                />
-                <span className="text-xs text-zinc-700 dark:text-zinc-300">
-                  Notify me of timetable collisions or room double-booking alerts
-                </span>
-              </label>
-
-              <label className="flex items-center gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={notifyUpcoming}
-                  onChange={(e) => setNotifyUpcoming(e.target.checked)}
-                  className="h-4 w-4 rounded text-indigo-600 border-zinc-300 dark:border-zinc-700 focus:ring-indigo-500"
-                />
-                <span className="text-xs text-zinc-700 dark:text-zinc-300">
-                  Display live reminder banner for upcoming practical sessions within 15 minutes
-                </span>
-              </label>
-            </div>
+            <label className="flex items-center gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyUpcoming}
+                onChange={(e) => setNotifyUpcoming(e.target.checked)}
+                className="h-4 w-4 rounded text-indigo-600 border-zinc-300 dark:border-zinc-700 focus:ring-indigo-500"
+              />
+              <span className="text-xs text-zinc-700 dark:text-zinc-300">
+                Display live reminder banner for upcoming practical sessions within 15 minutes
+              </span>
+            </label>
           </div>
 
           <div className="flex items-center justify-end gap-3 pt-2">

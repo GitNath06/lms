@@ -1,3 +1,5 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import fs from 'node:fs'
 import pg from 'pg'
 
@@ -37,9 +39,9 @@ function parseSlotTimeRange(labelOrSlot) {
 async function runSeed() {
   console.log('Ensuring all standard laboratory rooms exist in public.labs...')
   const standardLabs = [
-    { id: 'comp', name: 'Computer Engineering Lab 01', code: 'LAB-COMP-01', type: 'computer_lab', capacity: 40 },
-    { id: 'phys', name: 'Physics Laboratory', code: 'LAB-PHYS-01', type: 'physics_lab', capacity: 38 },
-    { id: 'chem', name: 'Chemistry Laboratory', code: 'LAB-CHEM-01', type: 'chemistry_lab', capacity: 40 },
+    { id: 'comp', name: 'Computer Lab', code: 'COMP', type: 'computer_lab', capacity: 48 },
+    { id: 'phys', name: 'Physics Lab', code: 'PHYS', type: 'physics_lab', capacity: 38 },
+    { id: 'chem', name: 'Chemistry Lab', code: 'CHEM', type: 'chemistry_lab', capacity: 40 },
   ]
 
   for (const lab of standardLabs) {

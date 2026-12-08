@@ -10,8 +10,8 @@ import {
 import { getNepalDateStr } from '@/lib/nepali-date'
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
-import { DEFAULT_HOLIDAYS, isDateWithinHoliday } from '@/lib/master-data'
 import { getCachedData, setCachedData } from '@/lib/cache/client-query-cache'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 
 export interface PracticalLogRecord {
   id: string
@@ -50,8 +50,8 @@ function formatLogSubject(code?: string, title?: string): string {
   return title.toLowerCase().startsWith(code.toLowerCase()) ? title : `${code} - ${title}`
 }
 
-const STORAGE_KEY = 'lmr_practical_logs'
-const OUTBOX_KEY = 'lmr_practical_logs_outbox'
+const STORAGE_KEY = getProjectScopedStorageKey('lmr_practical_logs')
+const OUTBOX_KEY = getProjectScopedStorageKey('lmr_practical_logs_outbox')
 
 // Outbox helpers
 function getPendingOutbox(): PracticalLogRecord[] {
@@ -376,11 +376,6 @@ export function useLogsState() {
 
   // Save new log record (Optimistic UI + Outbox Queue + Server Action Persistence)
   const saveLog = async (logData: Omit<PracticalLogRecord, 'id' | 'createdAt'> & { id?: string }) => {
-    // Prohibit recording logs on institutional holidays (automatic cancellation)
-    if (DEFAULT_HOLIDAYS.some((h) => isDateWithinHoliday(logData.date, h))) {
-      console.warn(`[LMR] Rejected log save on institutional holiday: ${logData.date}`)
-      return null
-    }
     const labKey =
       logData.labId ||
       (logData.lab?.toLowerCase().includes('comp')

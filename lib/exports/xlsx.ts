@@ -761,7 +761,7 @@ export async function generateMaintenanceRecordsXlsxBuffer(
 }
 
 /**
- * 4. Generate Official NEB Student Practical Attendance & Board Exam Compliance Register (.xlsx)
+ * 4. Generate School Practical Attendance Target Register (.xlsx)
  */
 export async function generateStudentBoardComplianceXlsxBuffer(
   report: StudentComplianceReport
@@ -772,7 +772,7 @@ export async function generateStudentBoardComplianceXlsxBuffer(
   workbook.created = new Date()
   workbook.modified = new Date()
 
-  const sheet = workbook.addWorksheet('NEB Board Compliance', {
+  const sheet = workbook.addWorksheet('75% Attendance Target', {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     views: [{ state: 'frozen', ySplit: 7 }],
   })
@@ -790,7 +790,7 @@ export async function generateStudentBoardComplianceXlsxBuffer(
 
   sheet.mergeCells(`A2:${lastCol}2`)
   const r2 = sheet.getCell('A2')
-  r2.value = 'NEB PRACTICAL ATTENDANCE & BOARD EXAM COMPLIANCE REGISTER (75% MANDATORY THRESHOLD)'
+  r2.value = 'SCHOOL PRACTICAL ATTENDANCE REGISTER (75% ATTENDANCE TARGET BENCHMARK)'
   r2.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FF1E293B' } }
   r2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }
   r2.alignment = { vertical: 'middle', horizontal: 'center' }
@@ -813,13 +813,13 @@ export async function generateStudentBoardComplianceXlsxBuffer(
   sheet.getCell('A5').alignment = { vertical: 'middle', horizontal: 'center' }
 
   sheet.mergeCells(`C5:D5`)
-  sheet.getCell('C5').value = `Board Eligible (≥75%): ${report.eligible_students}`
+  sheet.getCell('C5').value = `Meets Target (≥75%): ${report.eligible_students}`
   sheet.getCell('C5').font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF047857' } }
   sheet.getCell('C5').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } }
   sheet.getCell('C5').alignment = { vertical: 'middle', horizontal: 'center' }
 
   sheet.mergeCells(`E5:F5`)
-  sheet.getCell('E5').value = `Barred (<75%): ${report.barred_students}`
+  sheet.getCell('E5').value = `Below Target (<75%): ${report.barred_students}`
   sheet.getCell('E5').font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFB91C1C' } }
   sheet.getCell('E5').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF2F2' } }
   sheet.getCell('E5').alignment = { vertical: 'middle', horizontal: 'center' }
@@ -843,7 +843,7 @@ export async function generateStudentBoardComplianceXlsxBuffer(
     { label: 'Practicals Attended', width: 18, align: 'center' },
     { label: 'Absences', width: 12, align: 'center' },
     { label: 'Attendance Rate', width: 18, align: 'center' },
-    { label: 'NEB Board Status', width: 18, align: 'center' },
+    { label: 'Target Status', width: 18, align: 'center' },
   ]
 
   const headerRow = sheet.getRow(7)
@@ -955,7 +955,7 @@ export async function generateStudentBoardComplianceXlsxBuffer(
   sub2.alignment = { horizontal: 'center' }
 
   const sub3 = sheet.getCell(`G${currentRow}`)
-  sub3.value = 'Institutional NEB Board Endorsement'
+  sub3.value = 'School Attendance Endorsement'
   sub3.font = { name: 'Arial', size: 8, italic: true, color: { argb: 'FF64748B' } }
   sub3.alignment = { horizontal: 'center' }
 

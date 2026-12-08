@@ -120,8 +120,9 @@ export async function GET(
       }
 
       // -------------------------------------------------------------
-      // NEB Board Exam 75% Attendance Compliance Register
+      // School Attendance Register (75% Target Benchmark)
       // -------------------------------------------------------------
+      case 'attendance-target':
       case 'neb-compliance': {
         const academic_year_id = searchParams.get('academic_year_id')
         const class_id = searchParams.get('class_id')
@@ -139,14 +140,14 @@ export async function GET(
         })
         if (!reportRes.success || !reportRes.data) {
           return NextResponse.json(
-            { error: reportRes.error || 'Failed to retrieve compliance data.' },
+            { error: reportRes.error || 'Failed to retrieve attendance report data.' },
             { status: 400 }
           )
         }
 
         const buffer = await generateStudentBoardComplianceXlsxBuffer(reportRes.data)
         const cleanClassName = reportRes.data.class_name.replace(/\s+/g, '_')
-        const filename = `NEB_Compliance_Register_${cleanClassName}_${reportRes.data.academic_year_name}.xlsx`
+        const filename = `School_Attendance_Register_${cleanClassName}_${reportRes.data.academic_year_name}.xlsx`
 
         return new Response(new Uint8Array(buffer), {
           headers: {
@@ -225,7 +226,9 @@ export async function GET(
       // -------------------------------------------------------------
       case 'maintenance-records': {
         const labId = searchParams.get('lab_id') || 'all'
-        const result = await exportMaintenanceRecordsAction(labId, format)
+        const fromDate = searchParams.get('from') || undefined
+        const toDate = searchParams.get('to') || undefined
+        const result = await exportMaintenanceRecordsAction(labId, format, fromDate, toDate)
         if (!result.success || !result.base64) {
           return NextResponse.json({ error: result.error || 'Failed to export maintenance records' }, { status: 400 })
         }

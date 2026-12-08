@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   RefreshCw,
   Plus,
+  HelpCircle,
 } from 'lucide-react'
 import {
   PracticalGroupedSection,
@@ -43,45 +44,17 @@ export default function PracticalRecordsPage() {
     search: '',
     page: 1,
     pageSize: 10,
+    sortKey: 'date',
+    sortDirection: 'desc',
   }
 
   const [filters, setFilters] = useState<PracticalRecordFilters>(DEFAULT_FILTERS)
   const [groupBy, setGroupBy] = useState<PracticalGroupingKey>('none')
 
-  // Client-side mount & URL search param hydration
-  useEffect(() => {
-    setMounted(true)
-    if (typeof window !== 'undefined' && window.location.search) {
-      const parsed = searchParamsToFilters(new URLSearchParams(window.location.search))
-      setFilters((prev) => ({
-        ...prev,
-        academic_year_id: parsed.academic_year_id || prev.academic_year_id,
-        lab_id: parsed.lab_id || prev.lab_id,
-        batch_group: parsed.batch_group || prev.batch_group,
-        subject_name: parsed.subject_name || prev.subject_name,
-        teacher_id: parsed.teacher_id || prev.teacher_id,
-        status: parsed.status || prev.status,
-        search: parsed.search || prev.search,
-        page: parsed.page || prev.page,
-        pageSize: parsed.pageSize || prev.pageSize,
-        sortKey: parsed.sortKey || prev.sortKey,
-        sortDirection: parsed.sortDirection || prev.sortDirection,
-        date_from: parsed.date_from || prev.date_from,
-        date_to: parsed.date_to || prev.date_to,
-        date: parsed.date || prev.date,
-        period_label: parsed.period_label || prev.period_label,
-        remarks: parsed.remarks || prev.remarks,
-        teacher_name: parsed.teacher_name || prev.teacher_name,
-      }))
-    }
-  }, [])
-
-  const initialKey = `records:list:${JSON.stringify(filters)}:${groupBy}`
-  const initialCached = getCachedData<any>(initialKey)
-
-  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCached)
-  const [sections, setSections] = useState<PracticalGroupedSection[]>(() => initialCached?.sections || [])
-  const [metrics, setMetrics] = useState<PracticalSummaryMetrics>(() => initialCached?.metrics || {
+  // Deterministic state (identical on server and initial client render to guarantee 0 hydration mismatch)
+  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [sections, setSections] = useState<PracticalGroupedSection[]>([])
+  const [metrics, setMetrics] = useState<PracticalSummaryMetrics>({
     totalSessions: 0,
     conductedSessions: 0,
     skippedSessions: 0,
@@ -89,19 +62,73 @@ export default function PracticalRecordsPage() {
     totalEnrolled: 0,
     averageAttendancePct: 0,
   })
-  const [totalCount, setTotalCount] = useState<number>(() => initialCached?.totalCount || 0)
-  const [totalPages, setTotalPages] = useState<number>(() => initialCached?.totalPages || 1)
-  const [userRole, setUserRole] = useState<string>(() => initialCached?.userRole || 'teacher')
-  const [userName, setUserName] = useState<string>(() => initialCached?.userName || '')
-  const [userScope, setUserScope] = useState<any>(() => initialCached?.userScope || null)
-  const [labs, setLabs] = useState<Array<{ id: string; name: string }>>(() => {
-    return getCachedData<Array<{ id: string; name: string }>>('master:active-labs') || []
-  })
-  const [teachers, setTeachers] = useState<Array<{ id: string; full_name: string }>>(() => {
-    return getCachedData<Array<{ id: string; full_name: string }>>('master:active-teachers') || []
-  })
-  const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string; isCurrent: boolean }>>(() => initialCached?.academicYears || [])
-  const [activeAcademicYearId, setActiveAcademicYearId] = useState<string | null>(() => initialCached?.activeAcademicYearId || null)
+  const [totalCount, setTotalCount] = useState<number>(0)
+  const [totalPages, setTotalPages] = useState<number>(1)
+  const [userRole, setUserRole] = useState<string>('teacher')
+  const [userName, setUserName] = useState<string>('')
+  const [userScope, setUserScope] = useState<any>(null)
+  const [labs, setLabs] = useState<Array<{ id: string; name: string }>>([])
+  const [teachers, setTeachers] = useState<Array<{ id: string; full_name: string }>>([])
+  const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string; isCurrent: boolean }>>([])
+  const [activeAcademicYearId, setActiveAcademicYearId] = useState<string | null>(null)
+
+  // Client-side mount & URL search param hydration
+  useEffect(() => {
+    setMounted(true)
+    let currentFilters = DEFAULT_FILTERS
+    if (typeof window !== 'undefined' && window.location.search) {
+      const parsed = searchParamsToFilters(new URLSearchParams(window.location.search))
+      currentFilters = {
+        ...DEFAULT_FILTERS,
+        academic_year_id: parsed.academic_year_id || DEFAULT_FILTERS.academic_year_id,
+        lab_id: parsed.lab_id || DEFAULT_FILTERS.lab_id,
+        batch_group: parsed.batch_group || DEFAULT_FILTERS.batch_group,
+        subject_name: parsed.subject_name || DEFAULT_FILTERS.subject_name,
+        teacher_id: parsed.teacher_id || DEFAULT_FILTERS.teacher_id,
+        status: parsed.status || DEFAULT_FILTERS.status,
+        search: parsed.search || DEFAULT_FILTERS.search,
+        page: parsed.page || DEFAULT_FILTERS.page,
+        pageSize: parsed.pageSize || DEFAULT_FILTERS.pageSize,
+        sortKey: parsed.sortKey || DEFAULT_FILTERS.sortKey,
+        sortDirection: parsed.sortDirection || DEFAULT_FILTERS.sortDirection,
+        date_from: parsed.date_from || '',
+        date_to: parsed.date_to || '',
+        date: parsed.date || '',
+        period_label: parsed.period_label || '',
+        remarks: parsed.remarks || '',
+        teacher_name: parsed.teacher_name || '',
+      }
+      setFilters(currentFilters)
+    }
+
+    // Hydrate master data and records from client cache if available
+    const cachedLabs = getCachedData<Array<{ id: string; name: string }>>('master:active-labs')
+    if (cachedLabs) setLabs(cachedLabs)
+    const cachedTeachers = getCachedData<Array<{ id: string; full_name: string }>>('master:active-teachers')
+    if (cachedTeachers) setTeachers(cachedTeachers)
+
+    const initialKey = `records:list:${JSON.stringify(currentFilters)}:${groupBy}`
+    const initialCached = getCachedData<any>(initialKey)
+    if (initialCached) {
+      setSections(initialCached.sections || [])
+      setMetrics(initialCached.metrics || {
+        totalSessions: 0,
+        conductedSessions: 0,
+        skippedSessions: 0,
+        totalPresent: 0,
+        totalEnrolled: 0,
+        averageAttendancePct: 0,
+      })
+      setTotalCount(initialCached.totalCount || 0)
+      setTotalPages(initialCached.totalPages || 1)
+      setUserRole(initialCached.userRole || 'teacher')
+      if (initialCached.userName) setUserName(initialCached.userName)
+      if (initialCached.userScope) setUserScope(initialCached.userScope)
+      if (initialCached.academicYears) setAcademicYears(initialCached.academicYears)
+      if (initialCached.activeAcademicYearId) setActiveAcademicYearId(initialCached.activeAcademicYearId)
+      setIsLoading(false)
+    }
+  }, [])
 
   // Initial load of master labs and teachers
   useEffect(() => {
@@ -238,6 +265,14 @@ export default function PracticalRecordsPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${isPending ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </Button>
+
+            <Link
+              href="/guide?chapter=visual-logbook"
+              className="hidden sm:inline-flex items-center gap-1 h-9 px-2.5 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-800 transition-colors"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+              <span>Guide</span>
+            </Link>
           </div>
         }
       />

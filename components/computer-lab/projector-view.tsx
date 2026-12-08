@@ -25,8 +25,8 @@ export function ProjectorView({
   floorElements,
   initialSessionContext,
   scheduleId,
-  labName = 'Computer Lab 01',
-  labCode = 'COM-LAB',
+  labName = 'Laboratory',
+  labCode = '',
 }: ProjectorViewProps) {
   const [boardData, setBoardData] = useState<WorkstationBoardData>(initialBoardData)
   const [sessionContext, setSessionContext] = useState<LiveSessionContext | null>(

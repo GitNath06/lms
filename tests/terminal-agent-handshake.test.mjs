@@ -270,6 +270,47 @@ describe('Phase 2: Cryptographic Handshake Engine & TOFU Hardware Lock', () => {
     }
   })
 
+  it('Handshake rejects a machine identity already bound to another workstation', async () => {
+    if (!dbUrl) return
+    const pool = new pg.Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false } })
+    const ownerLabel = 'PC-TEST-DUPLICATE-OWNER'
+    const targetLabel = 'PC-TEST-DUPLICATE-TARGET'
+    await pool.query(`DELETE FROM public.workstations WHERE label = ANY($1::text[])`, [[ownerLabel, targetLabel]])
+
+    try {
+      await pool.query(
+        `INSERT INTO public.workstations (lab_id, label, pos_x, pos_y, device_type, is_active)
+         VALUES ('comp', $1, 0, 0, 'desktop', true)`,
+        [ownerLabel]
+      )
+      await pool.query(
+        `INSERT INTO public.workstations (lab_id, label, pos_x, pos_y, device_type, is_active)
+         VALUES ('comp', $1, 1, 0, 'desktop', true)`,
+        [targetLabel]
+      )
+
+      const machineGuid = 'hw-guid-already-bound-to-owner'
+      await pool.query(`UPDATE public.workstations SET machine_guid = $1 WHERE label = $2`, [
+        machineGuid, ownerLabel,
+      ])
+
+      const result = await processTerminalHandshake({
+        labId: 'comp',
+        workstationCode: targetLabel,
+        machineGuid,
+        pairingToken: getInstitutionalAgentSecret(),
+      })
+
+      assert.equal(result.success, false)
+      assert.equal(result.status, 409)
+      assert.ok(result.error?.includes(ownerLabel))
+      assert.ok(result.error?.includes(targetLabel))
+    } finally {
+      await pool.query(`DELETE FROM public.workstations WHERE label = ANY($1::text[])`, [[ownerLabel, targetLabel]])
+      await pool.end()
+    }
+  })
+
   it('Launch Redemption & Replay Defense: Single-use ticket converts to 12h session token and denies replay', () => {
     const wsData = {
       id: 'ws-launch-test-uuid',
@@ -305,7 +346,7 @@ describe('Phase 2: Cryptographic Handshake Engine & TOFU Hardware Lock', () => {
     assert.ok(replayVerification.reason?.includes('already been redeemed'))
   })
 
-  it('Agent Templates & Institutional Secret: Templates exist and institutional secret is securely resolved', () => {
+  it('Agent Templates & Institutional Secret: Templates exist and installer URL is configured securely', () => {
     const secret = getInstitutionalAgentSecret()
     assert.ok(secret, 'Institutional agent secret must be configured')
     assert.ok(secret.length >= 16, 'Secret must be sufficiently robust')
@@ -319,5 +360,32 @@ describe('Phase 2: Cryptographic Handshake Engine & TOFU Hardware Lock', () => {
     assert.ok(batContent.includes('SERVER_URL='))
     assert.ok(batContent.includes('LAB_ID='))
     assert.ok(batContent.includes('PAIRING_TOKEN='))
+    assert.ok(batContent.includes('Enter Workstation Code (e.g. PC-01 or 1)'))
+    assert.ok(!batContent.includes('SERVER_URL=http://localhost:3000'))
+
+    const downloadRoute = fs.readFileSync(
+      path.join(process.cwd(), 'app', 'api', 'terminal', 'agent', 'download', 'route.ts'),
+      'utf8'
+    )
+    assert.ok(downloadRoute.includes('set "SERVER_URL="'))
+    assert.ok(downloadRoute.includes('customizedBat.includes(\'set "SERVER_URL="\')'))
+
+    const modalContent = fs.readFileSync(
+      path.join(process.cwd(), 'components', 'admin', 'agent-download-modal.tsx'),
+      'utf8'
+    )
+    const removeOldInstallerIndex = modalContent.indexOf('Remove-Item -LiteralPath $installerPath')
+    const downloadInstallerIndex = modalContent.indexOf('Invoke-WebRequest -Uri')
+    const launchInstallerIndex = modalContent.indexOf('Start-Process -FilePath $installerPath')
+    assert.ok(removeOldInstallerIndex >= 0)
+    assert.ok(downloadInstallerIndex > removeOldInstallerIndex)
+    assert.ok(launchInstallerIndex > downloadInstallerIndex)
+    assert.ok(modalContent.includes('if (-not (Test-Path -LiteralPath $installerPath))'))
+
+    const agentContent = fs.readFileSync(ps1Path, 'utf8')
+    assert.ok(!agentContent.includes('$resolvedServerUrl = "http://localhost:3000"'))
+    assert.ok(agentContent.includes('$statusCode -eq 409'))
+    assert.ok(agentContent.includes('$statusCode -ge 500'))
+    assert.ok(agentContent.includes('NETWORK UNREACHABLE'))
   })
 })

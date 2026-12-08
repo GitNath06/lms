@@ -32,6 +32,7 @@ import {
   Users,
   LayoutGrid,
   ArrowLeft,
+  HelpCircle,
 } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -55,6 +56,7 @@ import {
 } from '@/app/actions/maintenance'
 import { MaintenanceSkeleton } from '@/components/ui/skeleton-loader'
 import { getCachedData, fetchWithClientCache } from '@/lib/cache/client-query-cache'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 
 interface MaintenanceClientPageProps {
   initialData?: MaintenanceOverviewData
@@ -71,6 +73,7 @@ export default function MaintenanceClientPage({
   initialSearch = '',
   initialTab = 'diagnostics',
 }: MaintenanceClientPageProps = {}) {
+  const { labs } = useInfrastructureState()
   const [data, setData] = useState<MaintenanceOverviewData | undefined>(() => {
     return initialData || getCachedData<MaintenanceOverviewData>('maintenance:overview:all')
   })
@@ -286,6 +289,14 @@ export default function MaintenanceClientPage({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <Link
+              href="/guide?chapter=visual-maintenance"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 transition-colors shrink-0"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+              <span>Guide</span>
+            </Link>
+
             <Link href="/computer-lab" className="hidden sm:inline-flex">
               <Button
                 type="button"
@@ -527,15 +538,7 @@ export default function MaintenanceClientPage({
                               {plan.lab_id}
                             </div>
                             <span className="text-[11px] text-zinc-400">
-                              {plan.lab_id === 'comp'
-                                ? 'Computer Lab 01'
-                                : plan.lab_id === 'phys'
-                                ? 'Physics Lab'
-                                : plan.lab_id === 'chem'
-                                ? 'Chemistry Lab'
-                                : plan.lab_id === 'bio'
-                                ? 'Biology Lab'
-                                : 'Electronics Lab'}
+                              {labs.find((lab) => lab.id === plan.lab_id)?.name || plan.lab_id}
                             </span>
                           </td>
 

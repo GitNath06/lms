@@ -11,43 +11,32 @@ import {
   Plus,
   Building2,
 } from 'lucide-react'
-import { MasterRoutineItem } from '@/lib/master-data'
+import type { MasterRoutineItem } from '@/lib/master-data'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
+import type { LabFacilityItem } from '@/hooks/use-infrastructure-state'
 
 interface LiveLabPodsProps {
   activeSessions: MasterRoutineItem[]
   onOpenSession: (session: MasterRoutineItem) => void
-  onQuickBook: (labName: string) => void
+  onQuickBook: (lab: LabFacilityItem) => void
 }
 
-const LABS_INFO = [
-  {
-    key: 'comp',
-    code: 'LAB-COMP-01',
-    name: 'Computer Engineering Lab',
-    icon: Terminal,
-    capacity: 40,
-  },
-  {
-    key: 'phys',
-    code: 'LAB-PHYS-01',
-    name: 'Physics Laboratory',
-    icon: Atom,
-    capacity: 38,
-  },
-  {
-    key: 'chem',
-    code: 'LAB-CHEM-01',
-    name: 'Chemistry Laboratory',
-    icon: FlaskRound,
-    capacity: 40,
-  },
-]
+function getLabIcon(type: string) {
+  if (type === 'physics_lab') return Atom
+  if (type === 'chemistry_lab') return FlaskRound
+  return Terminal
+}
 
 export default function LiveLabPods({
   activeSessions,
   onOpenSession,
   onQuickBook,
 }: LiveLabPodsProps) {
+  const { labs, isLoading } = useInfrastructureState()
+  const displayLabs = labs.filter(
+    (lab) => lab.status === 'Operational' || lab.status === 'Under Maintenance'
+  )
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -61,20 +50,27 @@ export default function LiveLabPods({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        {LABS_INFO.map((lab) => {
-          const Icon = lab.icon
+        {isLoading && displayLabs.length === 0 ? (
+          <div className="py-4 text-center text-xs text-zinc-500">Loading facility data...</div>
+        ) : displayLabs.length === 0 ? (
+          <div className="py-4 text-center text-xs text-zinc-500">No facilities are configured.</div>
+        ) : displayLabs.map((lab) => {
+          const Icon = getLabIcon(lab.type)
+          const isMaintenance = lab.status === 'Under Maintenance'
           const activeSessionInLab = activeSessions.find(
             (s) =>
-              (lab.key === 'comp' && (s.lab === 'Computer Lab' || s.labKey === 'comp' || s.secondaryLabKey === 'comp' || s.secondaryLab === 'Computer Lab')) ||
-              (lab.key === 'phys' && (s.lab === 'Physics Lab' || s.labKey === 'phys' || s.secondaryLabKey === 'phys' || s.secondaryLab === 'Physics Lab')) ||
-              (lab.key === 'chem' && (s.lab === 'Chemistry Lab' || s.labKey === 'chem' || s.secondaryLabKey === 'chem' || s.secondaryLab === 'Chemistry Lab'))
+              !isMaintenance &&
+              (s.labKey === lab.id ||
+                s.secondaryLabKey === lab.id ||
+                s.lab?.toLowerCase() === lab.name.toLowerCase() ||
+                s.secondaryLab?.toLowerCase() === lab.name.toLowerCase())
           )
 
           const isOccupied = !!activeSessionInLab
 
           return (
             <div
-              key={lab.key}
+              key={lab.id}
               className={`glass-card rounded-xl p-4 transition-all duration-200 flex flex-col justify-between ${
                 isOccupied
                   ? 'border-emerald-500/50 dark:border-emerald-500/40 shadow-xs'
@@ -98,7 +94,11 @@ export default function LiveLabPods({
                   </div>
 
                   {/* Hardware Status LED */}
-                  {isOccupied ? (
+                  {isMaintenance ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                      Under Maintenance
+                    </span>
+                  ) : isOccupied ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
                       OCCUPIED
@@ -135,6 +135,10 @@ export default function LiveLabPods({
                       Faculty: <strong>{activeSessionInLab.teacher}</strong>
                     </div>
                   </div>
+                ) : isMaintenance ? (
+                  <div className="my-2 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 font-mono">
+                    Booking suspended during maintenance.
+                  </div>
                 ) : (
                   <div className="my-2 p-2.5 rounded-lg bg-zinc-50/50 dark:bg-zinc-900/30 border border-dashed border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-400 font-mono flex items-center gap-2">
                     <Clock className="h-3 w-3" />
@@ -147,7 +151,7 @@ export default function LiveLabPods({
               <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-1">
                 <span className="flex items-center gap-1">
                   <Users className="h-3 w-3 text-zinc-400" />
-                  Capacity: {lab.capacity}
+                  Capacity: {lab.capacity > 0 ? lab.capacity : 'Not configured'}
                 </span>
 
                 {isOccupied && activeSessionInLab ? (
@@ -158,9 +162,11 @@ export default function LiveLabPods({
                     <span>Record Log</span>
                     <ArrowUpRight className="h-3 w-3" />
                   </button>
+                ) : isMaintenance ? (
+                  <span className="text-zinc-400 font-bold">Booking suspended</span>
                 ) : (
                   <button
-                    onClick={() => onQuickBook(lab.name)}
+                    onClick={() => onQuickBook(lab)}
                     className="text-zinc-700 dark:text-zinc-300 font-bold flex items-center gap-1 hover:underline cursor-pointer"
                   >
                     <Plus className="h-3 w-3" />

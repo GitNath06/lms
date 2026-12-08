@@ -44,6 +44,7 @@ import {
   archiveFleetRoutineToLog,
 } from '@/app/actions/maintenance-fleet'
 import type { MaintenancePlanRecord } from '@/app/actions/maintenance'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 
 interface FleetRoutineModalProps {
   isOpen: boolean
@@ -66,6 +67,7 @@ export default function FleetRoutineModal({
   onSuccess,
   plan,
 }: FleetRoutineModalProps) {
+  const { labs } = useInfrastructureState()
   const [activeView, setActiveView] = useState<'grid' | 'floor'>('grid')
   const [selectedRow, setSelectedRow] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed' | 'blocked'>('all')
@@ -340,7 +342,7 @@ export default function FleetRoutineModal({
               </span>
               <span className="text-zinc-300 dark:text-zinc-700">•</span>
               <span className="text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 uppercase">
-                {plan.lab_id === 'comp' ? 'Computer Lab 01' : plan.lab_id}
+                {labs.find((lab) => lab.id === plan.lab_id)?.name || plan.lab_id}
               </span>
             </div>
             <h2 className="text-lg sm:text-xl font-heading font-bold text-zinc-900 dark:text-white">

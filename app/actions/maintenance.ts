@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { getServerUserScope } from '@/lib/context/server-user-scope'
+import { getPgPool } from '@/lib/db'
 import type {
   MaintenancePlanRow,
   MaintenancePlanUpdate,
@@ -107,14 +108,6 @@ export interface MaintenanceOverviewData {
   health_matrix: LabPlanHealthMatrixItem[]
 }
 
-const LAB_DISPLAY_NAMES: Record<string, string> = {
-  comp: 'Computer Engineering Lab 01',
-  phys: 'Physics Laboratory',
-  chem: 'Chemistry Laboratory',
-  bio: 'Biology Laboratory',
-  elec: 'Electronics Laboratory',
-}
-
 interface ReminderJoinedRow extends MaintenanceReminderRow {
   plan?: MaintenancePlanRow | null
 }
@@ -175,7 +168,11 @@ async function getAuthorizedProfile() {
  * - Completed service logs with technician names
  * - Lab health matrix data
  */
-export async function getMaintenanceOverview(labFilter: string = 'all'): Promise<MaintenanceOverviewData> {
+export async function getMaintenanceOverview(
+  labFilter: string = 'all',
+  fromDate?: string,
+  toDate?: string
+): Promise<MaintenanceOverviewData> {
   const { scope, isPrivileged } = await getAuthorizedProfile()
 
   if (!isPrivileged) {
@@ -191,6 +188,10 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
   }
 
   const supabase = await createClient()
+  const facilitiesResult = await getPgPool().query('SELECT id, name FROM public.labs ORDER BY name ASC')
+  const labNames = new Map<string, string>(
+    facilitiesResult.rows.map((lab: { id: string; name: string }) => [lab.id, lab.name])
+  )
 
   // 1. Fetch Plans
   let plansQuery = supabase
@@ -243,6 +244,12 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
   if (labFilter !== 'all') {
     logsQuery = logsQuery.eq('lab_id', labFilter)
   }
+  if (fromDate) {
+    logsQuery = logsQuery.gte('service_date', fromDate)
+  }
+  if (toDate) {
+    logsQuery = logsQuery.lte('service_date', toDate)
+  }
 
   const { data: logsData, error: logsErr } = await logsQuery
   if (logsErr) {
@@ -279,7 +286,7 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
       id: r.id,
       plan_id: r.plan_id,
       lab_id: r.lab_id,
-      lab_name: LAB_DISPLAY_NAMES[r.lab_id] || r.lab_id.toUpperCase(),
+      lab_name: labNames.get(r.lab_id) || r.lab_id,
       title: r.title,
       due_date: r.due_date,
       status: computedStatus,
@@ -319,7 +326,7 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
       plan_id: l.plan_id,
       reminder_id: l.reminder_id,
       lab_id: l.lab_id,
-      lab_name: LAB_DISPLAY_NAMES[l.lab_id] || l.lab_id.toUpperCase(),
+      lab_name: labNames.get(l.lab_id) || l.lab_id,
       asset_identifier: l.asset_identifier,
       work_performed: l.work_performed,
       checklist_completed: Array.isArray(l.checklist_completed) ? (l.checklist_completed as string[]) : [],
@@ -368,7 +375,12 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
   })
 
   // 7. Dynamic Lab Plan Health Matrix
-  const labIds = ['comp', 'phys', 'chem', 'bio']
+  const labIds = Array.from(new Set([
+    ...facilitiesResult.rows.map((lab: { id: string }) => lab.id),
+    ...processedPlans.map((plan) => plan.lab_id),
+    ...processedReminders.map((reminder) => reminder.lab_id),
+    ...processedLogs.map((log) => log.lab_id),
+  ]))
   const healthMatrix: LabPlanHealthMatrixItem[] = labIds.map((labId) => {
     const labPlans = processedPlans.filter((p) => p.lab_id === labId)
     const labReminders = processedReminders.filter((r) => r.lab_id === labId)
@@ -388,7 +400,7 @@ export async function getMaintenanceOverview(labFilter: string = 'all'): Promise
 
     return {
       lab_id: labId,
-      lab_name: LAB_DISPLAY_NAMES[labId] || labId.toUpperCase(),
+      lab_name: labNames.get(labId) || labId,
       total_plans: labPlans.length,
       healthy_plans: Math.max(0, healthyPlans),
       overdue_plans: overduePlans,
@@ -715,7 +727,9 @@ export async function getMaintenanceHealthSummary(): Promise<{
  */
 export async function exportMaintenanceRecordsAction(
   labId: string = 'all',
-  format: 'xlsx' | 'csv' = 'xlsx'
+  format: 'xlsx' | 'csv' = 'xlsx',
+  fromDate?: string,
+  toDate?: string
 ): Promise<{
   success: boolean
   base64?: string
@@ -733,6 +747,10 @@ export async function exportMaintenanceRecordsAction(
     }
 
     const supabase = await createClient()
+    const facilitiesResult = await getPgPool().query('SELECT id, name FROM public.labs ORDER BY name ASC')
+    const labNames = new Map<string, string>(
+      facilitiesResult.rows.map((lab: { id: string; name: string }) => [lab.id, lab.name])
+    )
 
     let logsQuery = supabase
       .from('maintenance_logs')
@@ -752,6 +770,12 @@ export async function exportMaintenanceRecordsAction(
 
     if (labId !== 'all') {
       logsQuery = logsQuery.eq('lab_id', labId)
+    }
+    if (fromDate) {
+      logsQuery = logsQuery.gte('service_date', fromDate)
+    }
+    if (toDate) {
+      logsQuery = logsQuery.lte('service_date', toDate)
     }
 
     const { data: rawLogs, error: logsErr } = await logsQuery
@@ -792,7 +816,7 @@ export async function exportMaintenanceRecordsAction(
 
       return {
         ...log,
-        lab_name: LAB_DISPLAY_NAMES[log.lab_id] || log.lab_id.toUpperCase(),
+        lab_name: labNames.get(log.lab_id) || log.lab_id,
         plan_title: log.plan?.title || null,
         plan: log.plan
           ? {
@@ -817,7 +841,7 @@ export async function exportMaintenanceRecordsAction(
       uniqueAssetsCount: new Set(formattedRecords.map((r) => r.asset_identifier)).size,
     }
 
-    const labName = labId !== 'all' ? LAB_DISPLAY_NAMES[labId] || labId.toUpperCase() : 'All Institutional Laboratories'
+    const labName = labId !== 'all' ? labNames.get(labId) || labId : 'All Institutional Laboratories'
     const today = new Date().toISOString().split('T')[0]
     const filename = `maintenance-records_${labId}_${today}.${format}`
 

@@ -1,15 +1,15 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { broadcastSync, subscribeToSync } from '@/lib/sync-bus'
 import {
   DEFAULT_HOLIDAYS,
-  CANONICAL_PERIOD_SLOTS,
   HolidayItem,
   isDateWithinHoliday
 } from '@/lib/master-data'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 import {
   getAcademicHolidays,
   addAcademicHoliday,
@@ -34,6 +34,7 @@ import { getSubjectsAction, getClassSubjectsAction } from '@/app/actions/subject
 import { getTeachers } from '@/app/actions/logs'
 import { getLabSyncBootstrapData } from '@/app/actions/bootstrap'
 import { getCachedQuery, setCachedQuery, setCachedData } from '@/lib/cache/client-query-cache'
+import { resolveLabFacilityName } from '@/lib/lab-facilities'
 
 export interface PeriodSlotItem {
   id: string
@@ -83,6 +84,41 @@ export interface SubjectCurriculumItem {
   classSubjectId?: string
 }
 
+interface LabFacilityRow {
+  id: string
+  name?: string | null
+  code?: string | null
+  capacity?: number | string | null
+  type?: string | null
+  status?: string | null
+  is_active?: boolean | null
+}
+
+function mapLabFacility(row: LabFacilityRow): LabFacilityItem {
+  const capacity = Number(row.capacity)
+  return {
+    id: row.id,
+    name: row.name || row.id || 'Unnamed facility',
+    code: row.code || '',
+    capacity: Number.isFinite(capacity) ? capacity : 0,
+    type: row.type || 'unknown',
+    status: row.status || 'Unknown',
+    is_active: row.is_active ?? undefined,
+  }
+}
+
+function resolveSubjectFacility(
+  subject: SubjectCurriculumItem,
+  facilities: readonly LabFacilityItem[]
+): SubjectCurriculumItem {
+  const labId = subject.labId || ''
+  return {
+    ...subject,
+    labId,
+    lab: resolveLabFacilityName(labId, facilities),
+  }
+}
+
 export interface IncidentCategoryItem {
   id: string
   code: string
@@ -119,14 +155,14 @@ export const DEFAULT_INCIDENT_SETTINGS: IncidentGovernanceSettings = {
 }
 
 const STORAGE_KEYS = {
-  PERIODS: 'lmr_admin_periods_v2',
-  LABS: 'lmr_admin_labs_v2',
-  CLASSES: 'lmr_admin_classes_v2',
-  FACULTY: 'lmr_admin_faculty_v2',
-  SUBJECTS: 'lmr_admin_subjects_v2',
-  HOLIDAYS: 'lmr_admin_holidays_v2',
-  INCIDENT_CATEGORIES: 'lmr_admin_incident_categories_v2',
-  INCIDENT_SETTINGS: 'lmr_admin_incident_settings_v2',
+  PERIODS: getProjectScopedStorageKey('lmr_admin_periods_v2'),
+  LABS: getProjectScopedStorageKey('lmr_admin_labs_v2'),
+  CLASSES: getProjectScopedStorageKey('lmr_admin_classes_v2'),
+  FACULTY: getProjectScopedStorageKey('lmr_admin_faculty_v2'),
+  SUBJECTS: getProjectScopedStorageKey('lmr_admin_subjects_v2'),
+  HOLIDAYS: getProjectScopedStorageKey('lmr_admin_holidays_v2'),
+  INCIDENT_CATEGORIES: getProjectScopedStorageKey('lmr_admin_incident_categories_v2'),
+  INCIDENT_SETTINGS: getProjectScopedStorageKey('lmr_admin_incident_settings_v2'),
 }
 
 
@@ -160,20 +196,12 @@ const infraSubscribers = new Set<{
 export function useInfrastructureState() {
   const [periods, setPeriods] = useState<PeriodSlotItem[]>(() => {
     const cached = getCachedQuery<any>('bootstrap_data')
-    return (Array.isArray(cached?.period_settings) ? cached.period_settings : null) || CANONICAL_PERIOD_SLOTS
+    return Array.isArray(cached?.period_settings) ? cached.period_settings : []
   })
   const [labs, setLabs] = useState<LabFacilityItem[]>(() => {
     const cached = getCachedQuery<any>('bootstrap_data')
     if (Array.isArray(cached?.labs)) {
-      return cached.labs.map((l: any) => ({
-        id: l.id,
-        name: l.name,
-        code: l.code || l.id.toUpperCase(),
-        capacity: l.capacity || 40,
-        type: l.type || 'computer_lab',
-        status: l.status || 'Operational',
-        is_active: l.is_active,
-      }))
+      return cached.labs.map(mapLabFacility)
     }
     return []
   })
@@ -184,7 +212,7 @@ export function useInfrastructureState() {
         id: c.id,
         name: c.name,
         section: c.section || 'A',
-        capacity: c.capacity || 40,
+        capacity: Number(c.capacity),
         stream: c.stream_id || 'General',
         is_active: c.is_active,
       }))
@@ -211,7 +239,7 @@ export function useInfrastructureState() {
       return cached.subjects.map((s: any) => ({
         code: s.code || s.id,
         title: s.name,
-        creditHours: s.credit_hours || 4,
+        creditHours: Number(s.credit_hours),
         is_active: s.is_active,
       }))
     }
@@ -219,7 +247,7 @@ export function useInfrastructureState() {
   })
   const [holidays, setHolidays] = useState<HolidayItem[]>(() => {
     const cached = getCachedQuery<any>('bootstrap_data')
-    return (Array.isArray(cached?.academic_holidays) ? cached.academic_holidays : null) || DEFAULT_HOLIDAYS
+    return Array.isArray(cached?.academic_holidays) ? cached.academic_holidays : []
   })
   const [incidentCategories, setIncidentCategories] = useState<IncidentCategoryItem[]>(() => {
     const cached = getCachedQuery<any>('bootstrap_data')
@@ -255,11 +283,6 @@ export function useInfrastructureState() {
             const uniqueHolidaysMap = new Map<string, HolidayItem>()
             parsed.forEach((item: any) => {
               if (item && item.id) uniqueHolidaysMap.set(item.id, item)
-            })
-            DEFAULT_HOLIDAYS.forEach((dh) => {
-              if (!uniqueHolidaysMap.has(dh.id)) {
-                uniqueHolidaysMap.set(dh.id, dh)
-              }
             })
             const merged = Array.from(uniqueHolidaysMap.values())
             setHolidays(merged)
@@ -385,15 +408,7 @@ export function useInfrastructureState() {
       if (bData) {
         // 1. Labs
         if (Array.isArray(bData.labs)) {
-          const mappedLabs: LabFacilityItem[] = bData.labs.map((l: any) => ({
-            id: l.id,
-            name: l.name,
-            code: l.code || l.id.toUpperCase(),
-            capacity: l.capacity || 40,
-            type: l.type || 'computer_lab',
-            status: l.status || 'Operational',
-            is_active: l.is_active,
-          }))
+            const mappedLabs: LabFacilityItem[] = bData.labs.map(mapLabFacility)
           setLabs(mappedLabs)
           try {
             localStorage.setItem(STORAGE_KEYS.LABS, JSON.stringify(mappedLabs))
@@ -422,16 +437,13 @@ export function useInfrastructureState() {
 
         // 3. Holidays
         if (Array.isArray(bData.academic_holidays)) {
-          const mappedHolidays: HolidayItem[] =
-            bData.academic_holidays.length > 0
-              ? bData.academic_holidays.map((h: any) => ({
-                  id: h.id,
-                  title: h.name,
-                  dateStart: h.date_start,
-                  dateEnd: h.date_end || h.date_start,
-                  type: h.type || 'national',
-                }))
-              : DEFAULT_HOLIDAYS
+          const mappedHolidays: HolidayItem[] = bData.academic_holidays.map((h: any) => ({
+            id: h.id,
+            title: h.name,
+            dateStart: h.date_start,
+            dateEnd: h.date_end || h.date_start,
+            type: h.type || 'national',
+          }))
           setHolidays(mappedHolidays)
           try {
             localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(mappedHolidays))
@@ -439,12 +451,8 @@ export function useInfrastructureState() {
         }
 
         // 4. Periods
-        if (
-          bData.period_settings &&
-          Array.isArray(bData.period_settings) &&
-          bData.period_settings.length > 0
-        ) {
-          const mappedPeriodSlots: PeriodSlotItem[] = (bData.period_settings as any[]).map(
+        if (Array.isArray(bData.period_settings)) {
+          const mappedPeriodSlots: PeriodSlotItem[] = bData.period_settings.map(
             (p: any, idx: number) => ({
               id: p.id || `slot-${idx}`,
               name: p.name || p.label || `Period ${idx + 1}`,
@@ -464,7 +472,7 @@ export function useInfrastructureState() {
             id: c.id,
             name: c.name,
             section: c.section || 'A',
-            capacity: c.capacity || 40,
+            capacity: Number(c.capacity),
             stream: c.stream_id || (c.grade && c.grade >= 11 ? 'Science' : 'General'),
             is_active: c.is_active,
           }))
@@ -488,8 +496,8 @@ export function useInfrastructureState() {
               title: cs.subject_name || code,
               grade,
               quota: 4,
-              lab: cs.lab_name || 'Computer Lab',
-              labId: cs.default_lab_id || 'comp',
+              lab: cs.default_lab_id || 'Unassigned Laboratory',
+              labId: cs.default_lab_id || '',
               teacherId: cs.teacher_id || '',
               teacherName: cs.teacher_name || undefined,
               classId: cs.class_id,
@@ -501,19 +509,13 @@ export function useInfrastructureState() {
         if (Array.isArray(bData.subjects)) {
           for (const s of bData.subjects) {
             if (!seenCodes.has(s.code)) {
-              let labName = 'Computer Lab'
-              if (s.default_lab_id === 'phys') labName = 'Physics Lab'
-              else if (s.default_lab_id === 'chem') labName = 'Chemistry Lab'
-              else if (s.default_lab_id === 'bio') labName = 'Biology Lab'
-              else if (s.default_lab_id === 'elec') labName = 'Electronics Lab'
-
               mappedSubjects.push({
                 code: s.code,
                 title: s.name,
                 grade: 'All Classes',
                 quota: s.credit_hours || 4,
-                lab: labName,
-                labId: s.default_lab_id || 'comp',
+                lab: s.default_lab_id || 'Unassigned Laboratory',
+                labId: s.default_lab_id || '',
                 teacherId: '',
               })
             }
@@ -574,15 +576,7 @@ export function useInfrastructureState() {
             .order('name')
             .then(({ data: updatedLabs }) => {
               if (updatedLabs) {
-                const mapped: LabFacilityItem[] = updatedLabs.map((l: any) => ({
-                  id: l.id,
-                  name: l.name,
-                  code: l.code || l.id.toUpperCase(),
-                  capacity: l.capacity || 40,
-                  type: l.type || 'computer_lab',
-                  status: l.status || (l.is_active ? 'Operational' : 'Inactive'),
-                  is_active: l.is_active !== undefined ? l.is_active : l.status === 'Operational',
-                }))
+                const mapped: LabFacilityItem[] = updatedLabs.map(mapLabFacility)
                 try {
                   localStorage.setItem(STORAGE_KEYS.LABS, JSON.stringify(mapped))
                 } catch (e) {}
@@ -592,14 +586,14 @@ export function useInfrastructureState() {
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'academic_holidays' }, () => {
           cachedHolidaysPromise = null
-          getAcademicHolidays().then((updatedHolidays) => {
-            if (updatedHolidays) {
-              try {
-                localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(updatedHolidays))
-              } catch (e) {}
+          getAcademicHolidays()
+            .then((updatedHolidays) => {
+              localStorage.setItem(STORAGE_KEYS.HOLIDAYS, JSON.stringify(updatedHolidays))
               infraSubscribers.forEach((sub) => sub.setHolidays(updatedHolidays))
-            }
-          })
+            })
+            .catch((error) => {
+              console.error('Failed to refresh institutional holidays:', error)
+            })
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'classes' }, () => {
           cachedClassesPromise = null
@@ -609,7 +603,7 @@ export function useInfrastructureState() {
                 id: c.id,
                 name: c.name,
                 section: c.section || 'A',
-                capacity: c.capacity || 40,
+                capacity: Number(c.capacity),
                 stream: c.stream_id || (c.grade && c.grade >= 11 ? 'Science' : 'General'),
                 is_active: c.is_active,
               }))
@@ -634,8 +628,8 @@ export function useInfrastructureState() {
                   title: cs.subject_name || code,
                   grade: cs.class_name || cs.class_id,
                   quota: 4,
-                  lab: cs.lab_name || 'Computer Lab',
-                  labId: cs.default_lab_id || 'comp',
+                  lab: cs.default_lab_id || 'Unassigned Laboratory',
+                  labId: cs.default_lab_id || '',
                   teacherId: cs.teacher_id || '',
                   teacherName: cs.teacher_name || undefined,
                   classId: cs.class_id,
@@ -651,8 +645,8 @@ export function useInfrastructureState() {
                     title: s.name,
                     grade: 'All Classes',
                     quota: s.credit_hours || 4,
-                    lab: 'Computer Lab',
-                    labId: s.default_lab_id || 'comp',
+                    lab: s.default_lab_id || 'Unassigned Laboratory',
+                    labId: s.default_lab_id || '',
                     teacherId: '',
                   })
                 }
@@ -799,32 +793,38 @@ export function useInfrastructureState() {
   }, [])
 
   // 2. Labs Management
-  const addLab = useCallback((lab: LabFacilityItem) => {
+  const addLab = useCallback(async (lab: LabFacilityItem) => {
+    const result = await createLabFacility(lab)
+    if (!result.success || !result.data) {
+      throw new Error(result.error || 'Failed to register laboratory facility.')
+    }
+
+    const savedLab = mapLabFacility(result.data)
     setLabs((prev) => {
-      const updated = [...prev, lab]
-      queueMicrotask(() => {
-        saveToStorage(STORAGE_KEYS.LABS, updated)
-        cachedLabsPromise = null
-        lastInfraFetchTime = 0
-        createLabFacility(lab).catch((err) => {
-          console.error('[LMR] Remote createLabFacility failed:', err)
-        })
-      })
+      const updated = prev.some((item) => item.id === savedLab.id)
+        ? prev.map((item) => (item.id === savedLab.id ? savedLab : item))
+        : [...prev, savedLab]
+      saveToStorage(STORAGE_KEYS.LABS, updated)
       return updated
     })
+    cachedLabsPromise = null
+    lastInfraFetchTime = 0
   }, [])
 
-  const updateLab = useCallback((id: string, updates: Partial<LabFacilityItem>) => {
+  const updateLab = useCallback(async (id: string, updates: Partial<LabFacilityItem>) => {
+    const result = await updateLabFacility(id, updates)
+    if (!result.success || !result.data) {
+      throw new Error(result.error || 'Failed to update laboratory facility.')
+    }
+
+    const savedLab = mapLabFacility(result.data)
     setLabs((prev) => {
-      const updated = prev.map((l) => (l.id === id ? { ...l, ...updates } : l))
+      const updated = prev.map((lab) => (lab.id === savedLab.id ? savedLab : lab))
       saveToStorage(STORAGE_KEYS.LABS, updated)
-      cachedLabsPromise = null
-      lastInfraFetchTime = 0
       return updated
     })
-    updateLabFacility(id, updates).catch((err) => {
-      console.error('[LMR] Remote updateLabFacility failed:', err)
-    })
+    cachedLabsPromise = null
+    lastInfraFetchTime = 0
   }, [])
 
   const deleteLab = useCallback((id: string) => {
@@ -1100,6 +1100,11 @@ export function useInfrastructureState() {
     })
   }, [])
 
+  const resolvedSubjects = useMemo(
+    () => subjects.map((subject) => resolveSubjectFacility(subject, labs)),
+    [subjects, labs]
+  )
+
   return {
     isLoading,
     hasFetchedOnce,
@@ -1107,7 +1112,7 @@ export function useInfrastructureState() {
     labs,
     classes,
     faculty,
-    subjects,
+    subjects: resolvedSubjects,
     holidays,
     incidentCategories,
     incidentSettings,

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -27,40 +27,75 @@ export function AgentDownloadModal({
   isOpen,
   onClose,
   defaultLabId = 'comp',
-  labs = [{ id: 'comp', name: 'Computer Laboratory' }],
+  labs = [],
 }: AgentDownloadModalProps) {
-  const [serverUrl, setServerUrl] = useState('')
+  const [serverUrl, setServerUrl] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.origin
+  )
   const [selectedLabId, setSelectedLabId] = useState(defaultLabId)
-  const [customToken, setCustomToken] = useState('')
   const [pairingToken, setPairingToken] = useState('')
+  const [pairingTokenStatus, setPairingTokenStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [pairingTokenError, setPairingTokenError] = useState('')
   const [copiedScript, setCopiedScript] = useState(false)
+  const pairingTokenRequestStarted = useRef(false)
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setServerUrl(window.location.origin)
+    if (labs.length > 0 && !labs.some((lab) => lab.id === selectedLabId)) {
+      setSelectedLabId(labs[0].id)
     }
-  }, [])
+  }, [labs, selectedLabId])
 
   useEffect(() => {
-    if (isOpen) {
-      getInstitutionalPairingKey().then((res) => {
+    if (!isOpen || pairingTokenRequestStarted.current) return
+
+    pairingTokenRequestStarted.current = true
+    let cancelled = false
+
+    getInstitutionalPairingKey()
+      .then((res) => {
+        if (cancelled) return
         if (res.success && res.token) {
           setPairingToken(res.token)
+          setPairingTokenStatus('ready')
+          setPairingTokenError('')
+        } else {
+          setPairingTokenStatus('error')
+          setPairingTokenError(res.error || 'Unable to retrieve the institutional pairing token.')
         }
       })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setPairingTokenStatus('error')
+        setPairingTokenError(
+          error instanceof Error ? error.message : 'Unable to retrieve the institutional pairing token.'
+        )
+      })
+
+    return () => {
+      cancelled = true
+      pairingTokenRequestStarted.current = false
     }
   }, [isOpen])
 
   if (!isOpen) return null
 
-  const effectiveToken = customToken.trim() || pairingToken
+  const effectiveToken = pairingTokenStatus === 'ready' ? pairingToken : ''
+  const selectedLab = labs.find((lab) => lab.id === selectedLabId)
   const tokenQueryParam = effectiveToken ? `&token=${encodeURIComponent(effectiveToken)}` : ''
+  const normalizedServerUrl = serverUrl.trim().replace(/\/+$/, '')
 
-  const downloadUrl = `/api/terminal/agent/download?serverUrl=${encodeURIComponent(
-    serverUrl || 'http://localhost:3000'
-  )}&labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+  const downloadUrl = normalizedServerUrl && selectedLab
+    ? `/api/terminal/agent/download?serverUrl=${encodeURIComponent(
+        normalizedServerUrl
+      )}&labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+    : ''
 
-  const quickPsCommand = `Invoke-WebRequest -Uri "${serverUrl || 'http://localhost:3000'}/api/terminal/agent/download?labId=${selectedLabId}${tokenQueryParam}" -OutFile "$env:TEMP\\Setup-LabTerminal.bat"; Start-Process "$env:TEMP\\Setup-LabTerminal.bat" -Verb runAs`
+  const downloadUri = `${normalizedServerUrl}/api/terminal/agent/download?labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+  const escapedDownloadUri = downloadUri.replace(/'/g, "''")
+  const escapedLabId = selectedLabId.replace(/'/g, "''")
+  const quickPsCommand = normalizedServerUrl && effectiveToken && selectedLab
+    ? `$ErrorActionPreference = 'Stop'; $installerPath = Join-Path $env:TEMP 'Setup-LabTerminal-${escapedLabId}.bat'; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; try { Invoke-WebRequest -Uri '${escapedDownloadUri}' -OutFile $installerPath -TimeoutSec 60 -ErrorAction Stop; if (-not (Test-Path -LiteralPath $installerPath)) { throw 'Installer download did not create a file.' }; Start-Process -FilePath $installerPath -Verb RunAs } catch { Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; Write-Host ('LabSync installer download failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }`
+    : ''
 
   const handleCopyCommand = async () => {
     try {
@@ -133,6 +168,7 @@ export function AgentDownloadModal({
                   {lab.name} ({lab.id})
                 </option>
               ))}
+              {labs.length === 0 && <option value={selectedLabId}>Facility data unavailable</option>}
             </select>
           </div>
 
@@ -145,7 +181,11 @@ export function AgentDownloadModal({
                   Institutional Security Token
                 </p>
                 <p className="text-[10px] text-zinc-500">
-                  {pairingToken ? 'Cryptographically embedded into installer payload' : 'Verifying permissions...'}
+                  {pairingToken
+                    ? 'Cryptographically embedded into installer payload'
+                    : pairingTokenStatus === 'error'
+                      ? 'Token unavailable; PowerShell download is disabled'
+                      : 'Verifying permissions...'}
                 </p>
               </div>
             </div>
@@ -176,7 +216,8 @@ export function AgentDownloadModal({
               <button
                 type="button"
                 onClick={handleCopyCommand}
-                className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
+                disabled={!quickPsCommand}
+                className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {copiedScript ? (
                   <>
@@ -192,7 +233,9 @@ export function AgentDownloadModal({
               </button>
             </div>
             <div className="p-2.5 rounded-lg bg-zinc-950 text-zinc-200 font-mono text-[10px] break-all border border-zinc-800 select-all">
-              {quickPsCommand}
+              {quickPsCommand || (pairingTokenStatus === 'error'
+                ? `PowerShell command unavailable: ${pairingTokenError}`
+                : 'Preparing a secure download command...')}
             </div>
           </div>
         </div>
@@ -209,9 +252,13 @@ export function AgentDownloadModal({
             Cancel
           </Button>
           <a
-            href={downloadUrl}
+            href={downloadUrl || undefined}
             download={`Setup-LabTerminal-${selectedLabId}.bat`}
-            className="inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md transition-all cursor-pointer"
+            aria-disabled={!downloadUrl}
+            onClick={(event) => {
+              if (!downloadUrl) event.preventDefault()
+            }}
+            className={`inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md transition-all ${downloadUrl ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
           >
             <Download className="h-4 w-4" />
             <span>Download Lab Agent (.bat)</span>

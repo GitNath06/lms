@@ -29,8 +29,8 @@ export type {
 }
 
 /**
- * 1. Student Practical Attendance & NEB Board Exam Compliance Report
- * Answers: Which students meet the mandatory 75% practical attendance threshold?
+ * 1. Student Practical Attendance & 75% Target Standing Report
+ * Answers: Which students meet the school's 75% practical attendance benchmark?
  */
 export async function getStudentBoardComplianceReport(params: {
   academicYearId?: string
@@ -172,7 +172,7 @@ export async function getSyllabusProgressLedger(params: {
   try {
     const pool = getPgPool()
     const classId = params.classId || '12eng'
-    const prescribedQuota = 20 // Standard NEB curriculum requirement
+    const prescribedQuota = 20 // Standard school practical syllabus quota
 
     // Query practical logs for this class/subject
     const res = await pool.query(
@@ -354,7 +354,7 @@ export async function getLabOccupancyIndex(params: {
       const actualHours = r.conducted_sessions_count * 1.5
       const occupancyRate = Math.min(100, Math.round((scheduledHours / maxWeeklyHours) * 100))
 
-      const cap = r.lab_capacity || 34
+      const cap = Number(r.lab_capacity ?? 0)
       const avgStudents = Math.round(r.avg_students)
       const capUtil = cap > 0 ? Math.min(100, Math.round((avgStudents / cap) * 100)) : 0
 
@@ -389,6 +389,11 @@ export async function getWorkstationReliabilityAnalytics(params: {
   try {
     const pool = getPgPool()
     const targetLab = params.labId || 'comp'
+    const facilityResult = await pool.query(
+      'SELECT name FROM public.labs WHERE id = $1',
+      [targetLab]
+    )
+    const facilityName = facilityResult.rows[0]?.name || targetLab
 
     // 1. Fetch workstations with issue metrics
     const wsRes = await pool.query(
@@ -448,7 +453,9 @@ export async function getWorkstationReliabilityAnalytics(params: {
        WHERE w.lab_id = $1 AND wi.status = 'resolved' AND wi.resolved_at IS NOT NULL`,
       [targetLab]
     )
-    const overallMttr = Math.round((mttrRes.rows[0]?.avg_resolution_hours || 4.2) * 10) / 10
+    const avgResolutionHours = mttrRes.rows[0]?.avg_resolution_hours
+    const overallMttr =
+      avgResolutionHours == null ? null : Math.round(avgResolutionHours * 10) / 10
 
     let operationalCount = 0
     let faultyCount = 0
@@ -493,7 +500,7 @@ export async function getWorkstationReliabilityAnalytics(params: {
         ? Math.round(
             workstationRecords.reduce((acc, w) => acc + w.uptime_pct, 0) / totalWs
           )
-        : 98
+        : null
 
     // Hotspots: PCs with >= 1 reported issue sorted descending
     const hotspots = workstationRecords.filter((w) => w.total_issues_count > 0).slice(0, 8)
@@ -502,7 +509,7 @@ export async function getWorkstationReliabilityAnalytics(params: {
       success: true,
       data: {
         lab_id: targetLab,
-        lab_name: 'Computer Engineering Lab 01',
+        lab_name: facilityName,
         total_workstations: totalWs,
         operational_count: operationalCount,
         faulty_count: faultyCount,
@@ -667,7 +674,7 @@ export async function getWorkstationTechnicalBiography(
  * - Critical workstation issues (> 48h or critical severity)
  * - Overdue preventive maintenance tasks
  * - Conducted practical logs pending Lab In-Charge dual sign-off
- * - Cohorts at risk of failing the NEB 75% attendance threshold
+ * - Cohorts with students currently below the 75% attendance target
  */
 export async function getInstitutionalReminders(): Promise<{
   success: boolean
@@ -751,8 +758,8 @@ export async function getInstitutionalReminders(): Promise<{
         id: `cohort-low-${compRes.data.class_id}`,
         type: 'low_attendance_cohort',
         severity: 'high',
-        title: `Board Exam Alert: ${compRes.data.class_name}`,
-        message: `${compRes.data.barred_students} student(s) currently below the 75% practical attendance threshold.`,
+        title: `Attendance Target Review: ${compRes.data.class_name}`,
+        message: `${compRes.data.barred_students} student(s) currently below the 75% practical attendance target.`,
         linkUrl: '/analytics',
         timestamp: new Date().toISOString(),
       })
@@ -766,7 +773,7 @@ export async function getInstitutionalReminders(): Promise<{
 }
 
 /**
- * 8. Export Student Board Compliance Register as Official Excel (.xlsx) or CSV
+ * 8. Export School Attendance Target Register as Official Excel (.xlsx) or CSV
  */
 export async function exportStudentBoardComplianceAction(params: {
   academicYearId?: string
@@ -781,14 +788,14 @@ export async function exportStudentBoardComplianceAction(params: {
   try {
     const reportRes = await getStudentBoardComplianceReport(params)
     if (!reportRes.success || !reportRes.data) {
-      return { success: false, error: reportRes.error || 'Failed to retrieve compliance data.' }
+      return { success: false, error: reportRes.error || 'Failed to retrieve attendance report data.' }
     }
 
     const { generateStudentBoardComplianceXlsxBuffer } = await import('@/lib/exports/xlsx')
     const buffer = await generateStudentBoardComplianceXlsxBuffer(reportRes.data)
     const base64 = buffer.toString('base64')
     const cleanClassName = reportRes.data.class_name.replace(/\s+/g, '_')
-    const filename = `NEB_Compliance_Register_${cleanClassName}_${reportRes.data.academic_year_name}.xlsx`
+    const filename = `School_Attendance_Register_${cleanClassName}_${reportRes.data.academic_year_name}.xlsx`
 
     return {
       success: true,

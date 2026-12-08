@@ -22,12 +22,14 @@ import {
   Landmark,
   GraduationCap,
   Clock,
+  BookOpen,
 } from 'lucide-react'
 import { signOut, updateCurrentUserPhoto } from '@/app/actions/auth'
 import { purgeAllOfflineData } from '@/lib/offline/offline-store'
 import { UserRole, UserProfile } from '@/lib/permissions'
 import { compressAvatar } from '@/lib/student-photos/compressor'
 import { cn } from '@/lib/utils'
+import { getCachedData, setCachedData, invalidateCacheByPrefix } from '@/lib/cache/client-query-cache'
 
 interface UserProfileMenuProps {
   profile: UserProfile | null
@@ -57,6 +59,17 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
   useEffect(() => {
     setPhotoUrl(profile?.photo_url || profile?.avatar_url || null)
   }, [profile?.photo_url, profile?.avatar_url])
+
+  // Sync photo updates across components in real-time
+  useEffect(() => {
+    const handler = (e: any) => {
+      if (e.detail && 'photo_url' in e.detail) {
+        setPhotoUrl(e.detail.photo_url)
+      }
+    }
+    window.addEventListener('profile-photo-updated', handler)
+    return () => window.removeEventListener('profile-photo-updated', handler)
+  }, [])
 
   // Close when clicking outside
   useEffect(() => {
@@ -90,8 +103,23 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
       const res = await updateCurrentUserPhoto(compressed.dataUrl)
       if (res.success) {
         setPhotoUrl(compressed.dataUrl)
+        const newUrl = (res as any).photo_url || compressed.dataUrl
+        setPhotoUrl(newUrl)
         setFeedbackMsg('Photo updated!')
         setTimeout(() => setFeedbackMsg(null), 3000)
+
+        const cached = getCachedData<any>('auth:current-user-profile')
+        if (cached) {
+          setCachedData('auth:current-user-profile', {
+            ...cached,
+            photo_url: newUrl,
+            avatar_url: newUrl,
+          })
+        }
+        invalidateCacheByPrefix('bootstrap')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('profile-photo-updated', { detail: { photo_url: newUrl } }))
+        }
       } else {
         setFeedbackMsg(res.error || 'Failed to update photo')
         setTimeout(() => setFeedbackMsg(null), 4000)
@@ -113,6 +141,19 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
         setPhotoUrl(null)
         setFeedbackMsg('Photo removed')
         setTimeout(() => setFeedbackMsg(null), 3000)
+
+        const cached = getCachedData<any>('auth:current-user-profile')
+        if (cached) {
+          setCachedData('auth:current-user-profile', {
+            ...cached,
+            photo_url: null,
+            avatar_url: null,
+          })
+        }
+        invalidateCacheByPrefix('bootstrap')
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('profile-photo-updated', { detail: { photo_url: null } }))
+        }
       }
     } finally {
       setIsUploading(false)
@@ -207,7 +248,6 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
             {profile?.full_name || 'Academic Staff'}
           </span>
           <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap', activeRoleConfig.accentText)}>
-            <activeRoleConfig.Icon className="h-3 w-3 shrink-0" />
             <span>{activeRoleConfig.label}</span>
             <span
               title={isOnline ? 'Online & Connected' : 'Offline Mode'}
@@ -288,7 +328,6 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
                     activeRoleConfig.tagBadge
                   )}
                 >
-                  <activeRoleConfig.Icon className="h-3 w-3 shrink-0" />
                   <span>{activeRoleConfig.label}</span>
                   <span
                     title={isOnline ? 'Online & Connected' : 'Offline Mode'}
@@ -400,6 +439,18 @@ export default function UserProfileMenu({ profile }: UserProfileMenuProps) {
               <div className="flex items-center gap-2">
                 <UserCheck className="h-3.5 w-3.5 text-indigo-500" />
                 <span>Profile & Preferences</span>
+              </div>
+              <ChevronDown className="h-3.5 w-3.5 -rotate-90 text-zinc-400" />
+            </Link>
+
+            <Link
+              href="/guide"
+              onClick={() => setIsOpen(false)}
+              className="flex items-center justify-between px-3 py-2 text-xs font-medium rounded-xl bg-zinc-50 dark:bg-zinc-800/60 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-3.5 w-3.5 text-emerald-500" />
+                <span>User Manual &amp; PDF</span>
               </div>
               <ChevronDown className="h-3.5 w-3.5 -rotate-90 text-zinc-400" />
             </Link>

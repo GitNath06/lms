@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ShieldCheck,
   Shield,
+  HelpCircle,
   Building2,
   BookOpen,
   Users,
@@ -65,6 +66,7 @@ import {
 } from '@/hooks/use-infrastructure-state'
 import { IncidentCategoriesManager } from '@/components/admin/incident-categories-manager'
 import { updateLabFacility, createLabFacility } from '@/app/actions/labs'
+import { resolveLabFacilityName } from '@/lib/lab-facilities'
 import { recordClientAuditEvent } from '@/app/actions/audit'
 import dynamic from 'next/dynamic'
 import { HolidayItem, formatClassBatchLabel, matchesGrade } from '@/lib/master-data'
@@ -348,7 +350,14 @@ function SuperAdminPageContent() {
   }
 
   // Calendar Settings Hook
-  const { startDay, sundayWeekend, saturdayWeekend, updateSettings } = useCalendarSettings()
+  const {
+    startDay,
+    sundayWeekend,
+    saturdayWeekend,
+    updateSettings,
+    isSaving: isSavingCalendarSettings,
+    loadError: calendarSettingsError,
+  } = useCalendarSettings()
 
   // 🌐 Unified Infrastructure State Hook
   const {
@@ -405,8 +414,8 @@ function SuperAdminPageContent() {
           title: cs.subject_name || cs.subject_id,
           grade: cs.class_name || cs.class_id,
           quota: 25,
-          lab: cs.lab_name || 'Laboratory',
-          labId: cs.default_lab_id || 'comp',
+          lab: resolveLabFacilityName(cs.default_lab_id, labs),
+          labId: cs.default_lab_id || '',
           teacherId: cs.teacher_id || '',
           teacherName: cs.teacher_name || teacherObj?.full_name || 'Assigned Faculty',
         })
@@ -425,8 +434,8 @@ function SuperAdminPageContent() {
             title: s.name,
             grade: 'Catalog (Unassigned)',
             quota: 25,
-            lab: labs.find((l) => l.id === s.default_lab_id)?.name || 'Laboratory',
-            labId: s.default_lab_id || 'comp',
+            lab: resolveLabFacilityName(s.default_lab_id, labs),
+            labId: s.default_lab_id || '',
             teacherId: '',
             teacherName: 'Unassigned',
           })
@@ -442,7 +451,7 @@ function SuperAdminPageContent() {
   const [editingLab, setEditingLab] = useState<LabFacilityItem | null>(null)
   const [labFormName, setLabFormName] = useState('')
   const [labFormCode, setLabFormCode] = useState('')
-  const [labFormCapacity, setLabFormCapacity] = useState(40)
+  const [labFormCapacity, setLabFormCapacity] = useState<number | ''>('')
   const [labFormType, setLabFormType] = useState('computer_lab')
   const [labFormStatus, setLabFormStatus] = useState('Operational')
 
@@ -450,7 +459,7 @@ function SuperAdminPageContent() {
   const [editingClass, setEditingClass] = useState<ClassEnrollmentItem | null>(null)
   const [classFormName, setClassFormName] = useState('')
   const [classFormSection, setClassFormSection] = useState('')
-  const [classFormCapacity, setClassFormCapacity] = useState(40)
+  const [classFormCapacity, setClassFormCapacity] = useState<number | ''>('')
   const [classFormStream, setClassFormStream] = useState('')
   const [isSubmittingClass, setIsSubmittingClass] = useState(false)
   const [classFormError, setClassFormError] = useState<string | null>(null)
@@ -722,31 +731,38 @@ function SuperAdminPageContent() {
   const handleSaveLab = async (e: React.FormEvent) => {
     e.preventDefault()
     if (editingLab && !requireEditMode()) return
+    if (labFormCapacity === '' || !Number.isInteger(labFormCapacity) || labFormCapacity < 1) {
+      triggerToast('Enter a valid station capacity before saving the facility.')
+      return
+    }
 
-    if (editingLab) {
-      const labId = editingLab.id
-      updateLab(labId, {
-        name: labFormName,
-        code: labFormCode.toUpperCase(),
-        capacity: labFormCapacity,
-        type: labFormType,
-        status: labFormStatus,
-      })
-      triggerToast(`Laboratory "${labFormName}" updated (${labFormCapacity} Stations).`)
-      setIsAddLabOpen(false)
-      setEditingLab(null)
-    } else {
-      const newLab: LabFacilityItem = {
-        id: labFormCode.toLowerCase().replace(/[^a-z0-9]/g, '-'),
-        name: labFormName,
-        code: labFormCode.toUpperCase(),
-        capacity: labFormCapacity,
-        type: labFormType,
-        status: labFormStatus,
+    try {
+      if (editingLab) {
+        await updateLab(editingLab.id, {
+          name: labFormName,
+          code: labFormCode.toUpperCase(),
+          capacity: labFormCapacity,
+          type: labFormType,
+          status: labFormStatus,
+        })
+        triggerToast(`Laboratory "${labFormName}" updated (${labFormCapacity} Stations).`)
+        setEditingLab(null)
+      } else {
+        const newLab: LabFacilityItem = {
+          id: labFormCode.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+          name: labFormName,
+          code: labFormCode.toUpperCase(),
+          capacity: labFormCapacity,
+          type: labFormType,
+          status: labFormStatus,
+        }
+        await addLab(newLab)
+        triggerToast(`Laboratory facility "${labFormName}" registered.`)
       }
-      addLab(newLab)
-      triggerToast(`Laboratory facility "${labFormName}" registered.`)
       setIsAddLabOpen(false)
+    } catch (error) {
+      triggerToast(error instanceof Error ? error.message : 'Failed to save laboratory facility.')
+      return
     }
     setLabFormName('')
     setLabFormCode('')
@@ -756,6 +772,10 @@ function SuperAdminPageContent() {
   const handleSaveClass = async (e: React.FormEvent) => {
     e.preventDefault()
     if (editingClass && !requireEditMode()) return
+    if (classFormCapacity === '') {
+      setClassFormError('Enter the class capacity.')
+      return
+    }
 
     const gradeNum = parseInt(classFormName.replace(/\D/g, '') || '0', 10) || null
     setIsSubmittingClass(true)
@@ -775,6 +795,7 @@ function SuperAdminPageContent() {
           setEditingClass(null)
           setClassFormName('')
           setClassFormSection('')
+          setClassFormCapacity('')
           invalidateCacheByPrefix('classes:')
           await loadClassesData()
           window.dispatchEvent(new Event('classes-updated'))
@@ -796,6 +817,7 @@ function SuperAdminPageContent() {
           setIsAddClassOpen(false)
           setClassFormName('')
           setClassFormSection('')
+          setClassFormCapacity('')
           invalidateCacheByPrefix('classes:')
           await loadClassesData()
           window.dispatchEvent(new Event('classes-updated'))
@@ -1031,8 +1053,16 @@ function SuperAdminPageContent() {
           </div>
         </div>
 
-        {/* Edit Mode Unlock Toggle */}
+        {/* Edit Mode Unlock Toggle + Contextual Guide Link */}
         <div className="flex items-center gap-2 self-start sm:self-center">
+          <Link
+            href="/guide?chapter=visual-admin-curriculum"
+            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 transition-colors"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+            <span>Guide</span>
+          </Link>
+
           <button
             type="button"
             onClick={() => {
@@ -1755,7 +1785,7 @@ function SuperAdminPageContent() {
                       setEditingClass(null)
                       setClassFormName('')
                       setClassFormSection('')
-                      setClassFormCapacity(40)
+                      setClassFormCapacity('')
                       setClassFormStream('')
                       setIsAddClassOpen(true)
                     }}
@@ -2050,7 +2080,7 @@ function SuperAdminPageContent() {
                     setEditingLab(null)
                     setLabFormName('')
                     setLabFormCode('')
-                    setLabFormCapacity(40)
+                    setLabFormCapacity('')
                     setLabFormType('computer_lab')
                     setLabFormStatus('Operational')
                     setIsAddLabOpen(true)
@@ -2383,6 +2413,17 @@ function SuperAdminPageContent() {
                   </div>
                 </CardHeader>
                 <CardContent className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {calendarSettingsError && (
+                    <div
+                      role="alert"
+                      className="md:col-span-2 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-700 dark:text-rose-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>
+                        {calendarSettingsError} Weekend controls may show cached values; practical logging stays blocked until the policy can be verified.
+                      </span>
+                    </div>
+                  )}
                   {/* Toggle 1: Sunday as Institutional Week Off */}
                   <div className="p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 flex flex-col justify-between gap-3 shadow-2xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-all">
                     <div className="space-y-1">
@@ -2425,9 +2466,14 @@ function SuperAdminPageContent() {
                             itemType: 'policy',
                             confirmLabel: checked ? 'Declare Sunday Week Off' : 'Reactivate Sunday Sessions',
                             variant: checked ? 'amber' : 'indigo',
-                            onConfirm: () => {
+                            onConfirm: async () => {
                               const prev = sundayWeekend
-                              updateSettings({ sundayWeekend: checked })
+                              const result = await updateSettings({ sundayWeekend: checked })
+                              if (!result.success) {
+                                triggerToast(result.error || 'Sunday policy could not be saved.')
+                                setDangerModal((modal) => ({ ...modal, isOpen: false }))
+                                return
+                              }
                               recordClientAuditEvent({
                                 action: 'UPDATE',
                                 entityType: 'policy',
@@ -2436,7 +2482,7 @@ function SuperAdminPageContent() {
                                 after: { sunday_recess: checked },
                                 metadata: { policy_type: 'sunday_weekend_recess' },
                               }).catch(() => {})
-                              setToastMessage(
+                              triggerToast(
                                 checked
                                   ? 'Sunday configured as Institutional Week Off'
                                   : 'Sunday configured as Active Practical Day'
@@ -2457,62 +2503,24 @@ function SuperAdminPageContent() {
                         <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 font-mono uppercase tracking-wide">
                           Saturday Weekly Holiday
                         </span>
-                        <Badge
-                          className={`font-mono text-[10px] font-bold ${
-                            saturdayWeekend
-                              ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
-                              : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                          }`}
-                        >
-                          {saturdayWeekend ? 'Official Weekly Off' : 'Working Day'}
+                        <Badge className="font-mono text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30">
+                          Official Weekly Off
                         </Badge>
                       </div>
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed font-sans">
-                        Official statutory weekly holiday in Nepal. When active, all laboratories are officially marked as Recess and routine sessions are automatically suspended on Saturdays.
+                        Saturday is fixed as Nepal's statutory weekly holiday. Laboratory routines and practical sessions are always suspended; this policy cannot be disabled here.
                       </p>
                     </div>
 
                     <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between">
                       <span className="text-xs font-mono text-zinc-600 dark:text-zinc-400">
-                        {saturdayWeekend ? 'Official Weekly Off' : 'Working Day'}
+                        Official Weekly Off
                       </span>
                       <Switch
-                        checked={saturdayWeekend}
-                        onCheckedChange={(checked) => {
-                          requestDangerAction({
-                            title: checked
-                              ? 'Enforce Saturday Statutory Holiday?'
-                              : 'Enable Saturday Laboratory Operations?',
-                            description: checked
-                              ? 'This marks Saturday as an official holiday and suspends laboratory operations.'
-                              : 'This permits practical sessions and bookings to take place on Saturdays.',
-                            impactMessage: checked
-                              ? 'All laboratories will be marked as Recess and routine bookings suspended on Saturdays.'
-                              : 'Saturday timetable slots and operational lab sessions will be permitted.',
-                            itemType: 'policy',
-                            confirmLabel: checked ? 'Enforce Saturday Holiday' : 'Enable Saturday Operations',
-                            variant: checked ? 'amber' : 'indigo',
-                            onConfirm: () => {
-                              const prev = saturdayWeekend
-                              updateSettings({ saturdayWeekend: checked })
-                              recordClientAuditEvent({
-                                action: 'UPDATE',
-                                entityType: 'policy',
-                                entityLabel: 'Saturday Statutory Holiday Policy',
-                                before: { saturday_statutory_holiday: prev },
-                                after: { saturday_statutory_holiday: checked },
-                                metadata: { policy_type: 'saturday_statutory_holiday' },
-                              }).catch(() => {})
-                              setToastMessage(
-                                checked
-                                  ? 'Saturday configured as Official Weekly Off'
-                                  : 'Saturday configured as Working Day'
-                              )
-                              setDangerModal((prev) => ({ ...prev, isOpen: false }))
-                            },
-                          })
-                        }}
-                        aria-label="Toggle Saturday Weekly Holiday"
+                        checked={true}
+                        onCheckedChange={() => {}}
+                        disabled
+                        aria-label="Saturday fixed as weekly holiday"
                       />
                     </div>
                   </div>
@@ -2779,10 +2787,12 @@ function SuperAdminPageContent() {
                   <label className="font-bold text-zinc-700 dark:text-zinc-300">Station Capacity</label>
                   <Input
                     type="number"
+                    required
                     min="1"
-                    max="150"
                     value={labFormCapacity}
-                    onChange={(e) => setLabFormCapacity(parseInt(e.target.value) || 40)}
+                    onChange={(e) =>
+                      setLabFormCapacity(e.target.value === '' ? '' : Number(e.target.value))
+                    }
                     className="h-8.5 text-xs font-mono"
                   />
                 </div>
@@ -2904,8 +2914,9 @@ function SuperAdminPageContent() {
                     type="number"
                     min="1"
                     max="100"
+                    required
                     value={classFormCapacity}
-                    onChange={(e) => setClassFormCapacity(parseInt(e.target.value) || 40)}
+                    onChange={(e) => setClassFormCapacity(e.target.value ? parseInt(e.target.value, 10) : '')}
                     className="h-8.5 text-xs font-mono"
                   />
                 </div>
@@ -3272,8 +3283,9 @@ function SuperAdminPageContent() {
               <Button
                 size="sm"
                 disabled={
-                  dangerModal.requiresTypedConfirmation &&
-                  typedConfirmInput.trim().toUpperCase() !== dangerModal.typedConfirmationWord?.toUpperCase()
+                  (dangerModal.itemType === 'policy' && isSavingCalendarSettings) ||
+                  (dangerModal.requiresTypedConfirmation &&
+                    typedConfirmInput.trim().toUpperCase() !== dangerModal.typedConfirmationWord?.toUpperCase())
                 }
                 onClick={dangerModal.onConfirm}
                 className={`font-bold text-xs cursor-pointer ${

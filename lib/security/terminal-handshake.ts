@@ -140,6 +140,18 @@ export async function processTerminalHandshake(
       }
     }
 
+    const existingBindingRes = await pool.query(
+      `SELECT label FROM public.workstations WHERE machine_guid = $1 AND id <> $2 LIMIT 1`,
+      [trimmedGuid, workstationId]
+    )
+    if (existingBindingRes.rows.length > 0) {
+      return {
+        success: false,
+        status: 409,
+        error: `This physical machine is already bound to workstation "${existingBindingRes.rows[0].label}". It cannot also enroll as "${stationLabel}".`,
+      }
+    }
+
     // 4. Update Hardware Specs, LAN IP, and Last Seen Timestamp
     const reportedLanIp = hardwareSpecs?.lan_ip || clientIp || ws.lan_ip
     const boundGuid = isFirstTimePairing ? trimmedGuid : existingGuid
@@ -207,6 +219,14 @@ export async function processTerminalHandshake(
       },
     }
   } catch (err: any) {
+    if (err?.code === '23505' && err?.constraint === 'workstations_machine_guid_key') {
+      return {
+        success: false,
+        status: 409,
+        error: 'This physical machine is already bound to another workstation and cannot be enrolled twice.',
+      }
+    }
+
     console.error('Error in processTerminalHandshake:', err)
     return {
       success: false,

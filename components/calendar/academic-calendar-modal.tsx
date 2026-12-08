@@ -25,7 +25,7 @@ import {
   getNepaliDate,
   getNepalDateStr
 } from '@/lib/nepali-date'
-import { DEFAULT_HOLIDAYS, HolidayItem, isDateWithinHoliday } from '@/lib/master-data'
+import { HolidayItem, isDateWithinHoliday } from '@/lib/master-data'
 import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import { useCalendarSettings } from '@/hooks/use-calendar-settings'
 import { Button } from '@/components/ui/button'
@@ -56,17 +56,10 @@ function AcademicCalendarModalContent({
 }) {
   const { holidays: customHolidays } = useInfrastructureState()
   const { sundayWeekend, saturdayWeekend } = useCalendarSettings()
-  const allHolidays = useMemo(() => {
-    const list = [...DEFAULT_HOLIDAYS]
-    if (Array.isArray(customHolidays)) {
-      customHolidays.forEach((ch) => {
-        if (!list.some((h) => h.id === ch.id || h.dateStr === ch.dateStr)) {
-          list.push(ch)
-        }
-      })
-    }
-    return list
-  }, [customHolidays])
+  const allHolidays = useMemo(
+    () => (Array.isArray(customHolidays) ? customHolidays : []),
+    [customHolidays]
+  )
 
   const todayInfo = useMemo(() => getNepaliDate(new Date()), [])
   const [currentBsYear, setCurrentBsYear] = useState<number>(todayInfo.bsYear || 2083)

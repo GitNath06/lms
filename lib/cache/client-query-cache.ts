@@ -3,6 +3,7 @@
 import { useSyncExternalStore, useCallback, useEffect, useRef } from 'react'
 import { subscribeToSync, type SyncDomain } from '@/lib/sync-bus'
 import { saveQuerySnapshot, getAllUserSnapshots } from '@/lib/offline/offline-store'
+import { getProjectScopedUserId } from '@/lib/project-storage'
 
 /**
  * High-Performance In-Memory Client SWR Store
@@ -53,7 +54,7 @@ export function setCachedQuery<T>(key: string, data: T): void {
       const activeUser = memoryCache.get('auth:current-user-profile')?.data
       const stored = localStorage.getItem('labsync_active_uid') || localStorage.getItem('labsync_current_uid')
       const uid = activeUser?.id || stored || 'anonymous'
-      saveQuerySnapshot(uid, key, data).catch(() => {})
+      saveQuerySnapshot(getProjectScopedUserId(uid), key, data).catch(() => {})
     } catch {}
   }
 }
@@ -66,7 +67,7 @@ let _offlineHydrationPromise: Promise<number> | null = null
 if (typeof window !== 'undefined') {
   try {
     const initUid = localStorage.getItem('labsync_active_uid') || localStorage.getItem('labsync_current_uid') || 'anonymous'
-    _offlineHydrationPromise = hydrateCacheFromIndexedDB(initUid)
+    _offlineHydrationPromise = hydrateCacheFromIndexedDB(getProjectScopedUserId(initUid))
   } catch {}
 }
 
@@ -110,7 +111,7 @@ export function waitForOfflineHydration(): Promise<number> {
     }
   } catch {}
 
-  _offlineHydrationPromise = hydrateCacheFromIndexedDB(uid)
+  _offlineHydrationPromise = hydrateCacheFromIndexedDB(getProjectScopedUserId(uid))
   return _offlineHydrationPromise
 }
 
@@ -127,7 +128,7 @@ export function startOfflineHydration(uid?: string): Promise<number> {
     }
   }
   const safeUid: string = resolvedUid || 'anonymous'
-  _offlineHydrationPromise = hydrateCacheFromIndexedDB(safeUid)
+  _offlineHydrationPromise = hydrateCacheFromIndexedDB(getProjectScopedUserId(safeUid))
   return _offlineHydrationPromise
 }
 

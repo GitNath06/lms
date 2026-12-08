@@ -1,3 +1,5 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import fs from 'fs';
 import pg from 'pg';
 import { createClient } from '@supabase/supabase-js';

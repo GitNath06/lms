@@ -1,10 +1,10 @@
 import type { AuditLogItem } from '../types/audit'
 
-const KNOWN_LAB_ROOMS = [
-  { id: 'comp', name: 'Computer Lab', code: 'COMP' },
-  { id: 'phys', name: 'Physics Lab', code: 'PHYS' },
-  { id: 'chem', name: 'Chemistry Lab', code: 'CHEM' },
-]
+export interface LabNameEntry {
+  id: string
+  name: string
+  code?: string | null
+}
 
 /**
  * System and low-level internal database keys that should NOT clutter
@@ -95,18 +95,17 @@ export function getHumanFieldLabel(key: string): string {
 /**
  * Maps shorthand lab identifiers (e.g. 'chem', 'comp') to human-readable names.
  */
-export function resolveLabName(labIdOrKey?: string | null): string {
+export function resolveLabName(
+  labIdOrKey?: string | null,
+  facilities: readonly LabNameEntry[] = []
+): string {
   if (!labIdOrKey) return 'Unassigned Laboratory'
-  const found = KNOWN_LAB_ROOMS.find(
-    (l) => l.id.toLowerCase() === labIdOrKey.toLowerCase() || l.code.toLowerCase() === labIdOrKey.toLowerCase()
+  const found = facilities.find(
+    (lab) =>
+      lab.id.toLowerCase() === labIdOrKey.toLowerCase() ||
+      lab.code?.toLowerCase() === labIdOrKey.toLowerCase()
   )
-  if (found) return found.name
-  if (labIdOrKey.toLowerCase().includes('chem')) return 'Chemistry Laboratory'
-  if (labIdOrKey.toLowerCase().includes('comp')) return 'Computer Engineering Lab'
-  if (labIdOrKey.toLowerCase().includes('phys')) return 'Physics Laboratory'
-  if (labIdOrKey.toLowerCase().includes('bio')) return 'Biology & Life Sciences Lab'
-  if (labIdOrKey.toLowerCase().includes('elec')) return 'Electronics & Hardware Lab'
-  return labIdOrKey
+  return found?.name || labIdOrKey
 }
 
 /**
@@ -120,7 +119,11 @@ export interface FormattedValue {
   subDetails?: Array<{ label: string; value: string }>
 }
 
-export function formatAuditValue(key: string, val: any): FormattedValue {
+export function formatAuditValue(
+  key: string,
+  val: any,
+  facilities: readonly LabNameEntry[] = []
+): FormattedValue {
   if (val === undefined || val === null || val === 'null') {
     return {
       display: 'Unassigned (Initial)',
@@ -169,7 +172,7 @@ export function formatAuditValue(key: string, val: any): FormattedValue {
   // Handle Lab IDs
   if (key === 'lab_id' || key === 'labKey' || key === 'secondaryLabKey') {
     return {
-      display: resolveLabName(String(val)),
+      display: resolveLabName(String(val), facilities),
       isNull: false,
       badgeStyle: 'indigo',
     }
@@ -282,7 +285,10 @@ export interface OperationalGuidance {
   severityLevel: 'info' | 'warning' | 'caution' | 'success'
 }
 
-export function generateOperationalGuidance(log: AuditLogItem): OperationalGuidance {
+export function generateOperationalGuidance(
+  log: AuditLogItem,
+  facilities: readonly LabNameEntry[] = []
+): OperationalGuidance {
   const { action, entity_type, entity_label, changes } = log
   const after = changes?.after || {}
   const before = changes?.before || {}
@@ -350,7 +356,7 @@ export function generateOperationalGuidance(log: AuditLogItem): OperationalGuida
 
     const subject = after.subject_name || before.subject_name || entity_label
     const batch = after.batch_name || before.batch_name || 'Class Batch'
-    const labName = resolveLabName(after.lab_id || before.lab_id)
+    const labName = resolveLabName(after.lab_id || before.lab_id, facilities)
     const timeRange = after.start_time && after.end_time ? `${after.start_time} – ${after.end_time}` : ''
 
     return {

@@ -4,9 +4,9 @@ import {
   MasterRoutineItem,
   DayKey,
   HolidayItem,
-  DEFAULT_HOLIDAYS,
   isDateWithinHoliday
 } from '@/lib/master-data'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 import { getPeriodSlotsAction } from '@/app/actions/settings'
 import { fetchWithClientCache, getCachedData, getCachedQuery } from '@/lib/cache/client-query-cache'
 import { useCalendarSettings } from '@/hooks/use-calendar-settings'
@@ -65,8 +65,8 @@ export function useLiveSchedule(customRoutines?: MasterRoutineItem[]): LiveSched
     const checkHolidays = () => {
       try {
         const todayStr = getNepalDateStr(getEffectiveDate())
-        const saved = localStorage.getItem('lmr_admin_holidays_v2')
-        const holidayList: HolidayItem[] = saved ? JSON.parse(saved) : DEFAULT_HOLIDAYS
+        const saved = localStorage.getItem(getProjectScopedStorageKey('lmr_admin_holidays_v2'))
+        const holidayList: HolidayItem[] = saved ? JSON.parse(saved) : []
         const match = holidayList.find((h) => isDateWithinHoliday(todayStr, h))
         if (match) {
           setHolidayInfo({ isHoliday: true, holidayTitle: match.title })

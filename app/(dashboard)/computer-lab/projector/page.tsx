@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getWorkstationBoardData } from '@/app/actions/workstations'
 import { getLabFloorElements } from '@/app/actions/floor-elements'
 import { getLiveSessionContext } from '@/app/actions/live-session'
+import { getLabFacilitiesAction } from '@/app/actions/labs'
 import { ProjectorView } from '@/components/computer-lab/projector-view'
 
 export const metadata: Metadata = {
@@ -24,10 +25,14 @@ export default async function ProjectorPage({ searchParams }: ProjectorPageProps
   const supabase = await createClient()
 
   // 1. Fetch initial board data & landmarks
-  const [boardData, floorElRes] = await Promise.all([
+  const [boardData, floorElRes, facilityResult] = await Promise.all([
     getWorkstationBoardData(labId),
     getLabFloorElements(labId),
+    getLabFacilitiesAction(),
   ])
+  const facility = facilityResult.success
+    ? facilityResult.data.find((lab) => lab.id === labId)
+    : undefined
 
   // 2. Fetch active schedule sessions if not specified in URL
   let targetScheduleId = params.schedule_id || ''
@@ -60,8 +65,8 @@ export default async function ProjectorPage({ searchParams }: ProjectorPageProps
       floorElements={floorElRes.success && floorElRes.data ? floorElRes.data : []}
       initialSessionContext={sessionContext}
       scheduleId={targetScheduleId}
-      labName="Computer Lab 01"
-      labCode="COM-LAB"
+      labName={facility?.name || 'Facility unavailable'}
+      labCode={facility?.code || ''}
     />
   )
 }

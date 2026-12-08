@@ -7,12 +7,14 @@ import { ProfileSkeleton } from '@/components/ui/skeleton-loader'
 import { UserCheck, ShieldCheck, Clock } from 'lucide-react'
 import { getCachedData } from '@/lib/cache/client-query-cache'
 import type { UserProfile } from '@/lib/permissions'
+import type { AssignedClassSubject } from '@/app/actions/profile'
 
 interface ProfileClientViewProps {
   initialProfile?: UserProfile | null
+  assignedClassSubjects?: AssignedClassSubject[]
 }
 
-export function ProfileClientView({ initialProfile }: ProfileClientViewProps = {}) {
+export function ProfileClientView({ initialProfile, assignedClassSubjects = [] }: ProfileClientViewProps = {}) {
   const { profile: hookProfile, scope: userScope, loading } = useUserScope(initialProfile)
   const [mounted, setMounted] = useState(false)
 
@@ -70,7 +72,11 @@ export function ProfileClientView({ initialProfile }: ProfileClientViewProps = {
       </div>
 
       {/* Main Profile Form */}
-      <TeacherProfileForm initialProfile={profile} userScope={userScope || undefined} />
+      <TeacherProfileForm
+        initialProfile={profile}
+        userScope={userScope || undefined}
+        assignedClassSubjects={assignedClassSubjects}
+      />
     </div>
   )
 }

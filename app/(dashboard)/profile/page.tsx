@@ -1,6 +1,7 @@
 import React from 'react'
 import { ProfileClientView } from '@/components/profile/profile-client-view'
 import { getCurrentUserProfile } from '@/app/actions/auth'
+import { getTeacherAssignedClassSubjects } from '@/app/actions/profile'
 
 export const metadata = {
   title: 'Faculty Profile & Preferences | LabSync LIMS',
@@ -9,5 +10,14 @@ export const metadata = {
 
 export default async function ProfilePage() {
   const profile = await getCurrentUserProfile()
-  return <ProfileClientView initialProfile={profile} />
+  const assignedClassSubjects = profile?.id
+    ? await getTeacherAssignedClassSubjects(profile.id)
+    : []
+
+  return (
+    <ProfileClientView
+      initialProfile={profile}
+      assignedClassSubjects={assignedClassSubjects}
+    />
+  )
 }

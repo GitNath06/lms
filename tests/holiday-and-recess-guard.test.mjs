@@ -79,12 +79,12 @@ describe('Institutional Holiday & Recess Policy Guard', () => {
     assert.equal(status.badge, 'Week Off Active')
   })
 
-  it('6. Server Guard: Practical log creation rejects submissions on Dashain holiday', async () => {
+  it('6. Server Guard: Practical log creation rejects submissions on statutory Saturday', async () => {
     const { createPracticalLog } = await import('../app/actions/logs.ts')
     const res = await createPracticalLog({
       schedule_id: 'test-sched',
       lab_id: 'comp',
-      date: '2026-10-11',
+      date: '2026-11-21',
       period_label: '10:10 - 11:00',
       subject_name: 'Database Management Systems',
       practical_title: 'DBMS Lab 1',
@@ -96,15 +96,15 @@ describe('Institutional Holiday & Recess Policy Guard', () => {
 
     assert.equal(res.success, false, 'Practical log on 2026-10-11 must be rejected')
     assert.ok(res.error?.includes('Practical log rejected'), 'Error must inform user of suspension')
-    assert.ok(res.error?.includes('Bada Dashain Vacation'), 'Error must specify holiday title')
+    assert.ok(res.error?.includes('Saturday Statutory Weekend'), 'Error must specify recess title')
   })
 
-  it('7. Server Guard: Live session log submission rejects on Dashain holiday', async () => {
+  it('7. Server Guard: Live session log submission rejects on statutory Saturday', async () => {
     const { submitLiveSession } = await import('../app/actions/live-session.ts')
     const res = await submitLiveSession({
       scheduleId: 'test-sched-01',
       practicalTitle: 'DBMS Practical',
-      date: '2026-10-11',
+      date: '2026-11-21',
       attendance: [],
     })
 

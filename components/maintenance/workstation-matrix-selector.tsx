@@ -33,7 +33,7 @@ export default function WorkstationMatrixSelector({
   initialServiced = [],
   initialFlagged = [],
   totalWorkstations = 40,
-  labName = 'Computer Lab 01',
+  labName = 'Laboratory',
   onChange,
 }: WorkstationMatrixSelectorProps) {
   // Generate initial list of PCs based on capacity

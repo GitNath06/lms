@@ -4,6 +4,7 @@ import React, { useEffect, useState, use, useMemo } from 'react'
 import { Printer } from 'lucide-react'
 import { INSTITUTION_CONFIG } from '@/lib/institution'
 import { getPracticalRecords, getPrintSelectionSessionAction } from '@/app/actions/records'
+import { getLabFacilitiesAction } from '@/app/actions/labs'
 import { PracticalGroupedSection, PracticalSummaryMetrics } from '@/types/records'
 import PrintLayout from '@/components/print/print-layout'
 import {
@@ -32,6 +33,16 @@ export default function PrintRecordsPage({ searchParams }: PrintRecordsPageProps
   const [resolvedSelectedIds, setResolvedSelectedIds] = useState<string[] | undefined>(undefined)
   const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string; isCurrent: boolean }>>([])
   const [activeAcademicYearId, setActiveAcademicYearId] = useState<string | null>(null)
+  const [labs, setLabs] = useState<Array<{ id: string; name: string }>>([])
+
+  useEffect(() => {
+    getLabFacilitiesAction()
+      .then((result) => {
+        if (result.success) setLabs(result.data)
+        else console.error('Failed to load facilities for print report:', result.error)
+      })
+      .catch((error) => console.error('Failed to load facilities for print report:', error))
+  }, [])
 
   // Refinement #4: Clean SSR hydration: initialize deterministically, read localStorage only on mount
   const [densityMode, setDensityMode] = useState<PrintDensityMode>(filters.density || 'detailed')
@@ -137,18 +148,9 @@ export default function PrintRecordsPage({ searchParams }: PrintRecordsPageProps
     })
   }, [resolvedSelectedIds, filters, metrics])
 
-  const labDisplayName =
-    labId === 'comp'
-      ? 'Computer Engineering Lab 01'
-      : labId === 'phys'
-      ? 'Physics Laboratory'
-      : labId === 'chem'
-      ? 'Chemistry Laboratory'
-      : labId === 'bio'
-      ? 'Biology & Life Sciences Lab'
-      : labId === 'elec'
-      ? 'Electronics & Hardware Lab'
-      : 'All Laboratories (Consolidated)'
+  const labDisplayName = labId === 'all'
+    ? 'All Laboratories (Consolidated)'
+    : labs.find((lab) => lab.id === labId)?.name || labId
 
   const dateRangeLabel =
     dateFrom && dateTo

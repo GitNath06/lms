@@ -1,6 +1,7 @@
 'use client'
 
 import { broadcastSync } from '@/lib/sync-bus'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 
 /**
  * ⏱️ LabSync Time Simulator & Dev Time Travel Engine
@@ -8,7 +9,7 @@ import { broadcastSync } from '@/lib/sync-bus'
  * and custom dates without snapping back to current real-world week.
  */
 
-const STORAGE_KEY = 'lmr_simulated_time'
+const STORAGE_KEY = getProjectScopedStorageKey('lmr_simulated_time')
 export const TIME_TRAVEL_EVENT = 'lmr-time-travel-change'
 
 interface StoredSimTime {

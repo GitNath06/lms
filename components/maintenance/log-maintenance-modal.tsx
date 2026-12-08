@@ -57,9 +57,7 @@ export default function LogMaintenanceModal({
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
   const [labId, setLabId] = useState<string>(selectedLabId || 'comp')
   const currentLab = useMemo(() => labs.find((l) => l.id === labId), [labs, labId])
-  const labCapacity = currentLab?.capacity || 40
-  const isComputerOrTechLab = currentLab?.type === 'computer_lab' || currentLab?.type === 'electronics_lab' || labId === 'comp' || labId === 'elec'
-
+  const labCapacity = currentLab?.capacity ?? 0
   const [useMatrix, setUseMatrix] = useState<boolean>(true)
   const [flaggedStations, setFlaggedStations] = useState<string[]>([])
   const [assetIdentifier, setAssetIdentifier] = useState<string>('')
@@ -102,8 +100,8 @@ export default function LogMaintenanceModal({
         setCompletedChecklist([])
       }
       setAssetIdentifier(
-        plan.lab_id === 'comp'
-          ? 'All Workstations (PC 01–36)'
+        labs.find((lab) => lab.id === plan.lab_id)?.type === 'computer_lab'
+          ? 'All workstations'
           : `${plan.title} Equipment`
       )
       setWorkPerformed(`Completed periodic routine maintenance for ${plan.title}.`)
@@ -116,22 +114,24 @@ export default function LogMaintenanceModal({
         setCompletedChecklist([])
       }
       setAssetIdentifier(
-        reminder.lab_id === 'comp'
-          ? 'All Workstations (PC 01–36)'
+        labs.find((lab) => lab.id === reminder.lab_id)?.type === 'computer_lab'
+          ? 'All workstations'
           : `All Systems / ${reminder.title}`
       )
       setWorkPerformed(`Completed periodic routine maintenance for ${reminder.title}.`)
     } else {
-      const targetLab = selectedLabId && selectedLabId !== 'all' ? selectedLabId : 'comp'
+      const targetLab = selectedLabId && labs.some((lab) => lab.id === selectedLabId)
+        ? selectedLabId
+        : labs[0]?.id || ''
       setSelectedPlanId(plans[0]?.id || '')
       setLabId(targetLab)
-      setUseMatrix(targetLab === 'comp')
+      setUseMatrix(labs.find((lab) => lab.id === targetLab)?.type === 'computer_lab')
       setAssetIdentifier('')
       setWorkPerformed('')
       setCompletedChecklist([])
     }
     setErrorMsg(null)
-  }, [plan, reminder, plans, selectedLabId, isOpen])
+  }, [plan, reminder, plans, selectedLabId, isOpen, labs])
 
   // When plan changes, populate checklist from plan definition
   const handlePlanChange = (planId: string) => {
@@ -139,7 +139,7 @@ export default function LogMaintenanceModal({
     const targetPlan = plans.find((p) => p.id === planId)
     if (targetPlan) {
       setLabId(targetPlan.lab_id)
-      setUseMatrix(targetPlan.lab_id === 'comp')
+      setUseMatrix(labs.find((lab) => lab.id === targetPlan.lab_id)?.type === 'computer_lab')
       if (Array.isArray(targetPlan.checklist)) {
         setCompletedChecklist([...targetPlan.checklist])
       }
@@ -160,6 +160,10 @@ export default function LogMaintenanceModal({
     }
     if (!workPerformed.trim()) {
       setErrorMsg('A summary of technical work completed is required.')
+      return
+    }
+    if (!currentLab) {
+      setErrorMsg('Select a configured facility before recording maintenance.')
       return
     }
 
@@ -253,30 +257,16 @@ export default function LogMaintenanceModal({
                   const nextLabId = e.target.value
                   setLabId(nextLabId)
                   const targetLab = labs.find((l) => l.id === nextLabId)
-                  setUseMatrix(
-                    targetLab?.type === 'computer_lab' ||
-                      targetLab?.type === 'electronics_lab' ||
-                      nextLabId === 'comp' ||
-                      nextLabId === 'elec'
-                  )
+                  setUseMatrix(targetLab?.type === 'computer_lab')
                 }}
                 className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               >
-                {labs && labs.length > 0 ? (
-                  labs.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name} ({l.capacity} Stations)
-                    </option>
-                  ))
-                ) : (
-                  <>
-                    <option value="comp">Computer Engineering Lab 01 (40 Stations)</option>
-                    <option value="phys">Physics Laboratory (38 Stations)</option>
-                    <option value="chem">Chemistry Laboratory (40 Stations)</option>
-                    <option value="bio">Biology Laboratory (35 Stations)</option>
-                    <option value="elec">Electronics Laboratory (30 Stations)</option>
-                  </>
-                )}
+                {labs.map((lab) => (
+                  <option key={lab.id} value={lab.id}>
+                    {lab.name} ({lab.capacity > 0 ? `${lab.capacity} Stations` : 'Capacity not configured'})
+                  </option>
+                ))}
+                {labs.length === 0 && <option value={labId}>Facility data unavailable</option>}
               </select>
             </div>
 
@@ -340,7 +330,7 @@ export default function LogMaintenanceModal({
               <div className="space-y-2.5">
                 <WorkstationMatrixSelector
                   totalWorkstations={labCapacity}
-                  labName={currentLab?.name || 'Computer Lab 01'}
+                  labName={currentLab?.name || 'Facility unavailable'}
                   onChange={handleMatrixChange}
                 />
 
@@ -375,7 +365,7 @@ export default function LogMaintenanceModal({
                   <Input
                     value={assetIdentifier}
                     onChange={(e) => setAssetIdentifier(e.target.value)}
-                    placeholder="e.g. PC-01 to PC-40"
+                    placeholder="Enter workstation labels or equipment names"
                     className="h-7 text-xs font-mono"
                     required
                   />
@@ -385,7 +375,7 @@ export default function LogMaintenanceModal({
               <Input
                 value={assetIdentifier}
                 onChange={(e) => setAssetIdentifier(e.target.value)}
-                placeholder="e.g. PC 01–28, Server Rack"
+                placeholder="Enter equipment names or identifiers"
                 className="h-9 text-xs"
                 required
               />

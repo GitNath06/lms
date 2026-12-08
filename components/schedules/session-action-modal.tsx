@@ -225,13 +225,13 @@ function SessionActionModalContent({
     return getSubjectsForGrade(bookGrade)
   }, [getSubjectsForGrade, bookGrade])
 
-  const initialBookSub = bookClassSubjects[0] || (infraSubjects && infraSubjects[0]) || { code: 'COMP-12', title: 'Computer Science Practical', labId: 'comp' }
+  const initialBookSub = bookClassSubjects[0] || infraSubjects?.[0] || { code: '', title: '', labId: '' }
   const initialCls = scopedClasses.find((c: any) => c.name === initialGrade) || allClasses.find((c: any) => c.name === initialGrade)
 
   const [bookSubjectCode, setBookSubjectCode] = useState<string>(session?.subjectCode || initialBookSub.code)
   const [bookSubjectTitle, setBookSubjectTitle] = useState<string>(session?.subjectTitle || initialBookSub.title)
   const [bookLabKey, setBookLabKey] = useState<MasterRoutineItem['labKey']>(
-    (session?.labKey || initialBookSub.labId || 'comp') as MasterRoutineItem['labKey']
+    (session?.labKey || initialBookSub.labId || '') as MasterRoutineItem['labKey']
   )
   const [bookTeacher, setBookTeacher] = useState<string>(
     isTeacher
@@ -246,7 +246,9 @@ function SessionActionModalContent({
     return fac?.id || (initialBookSub as any)?.teacherId || null
   })
   const [bookSpan, setBookSpan] = useState<number>(session?.span || 1)
-  const [bookStudents, setBookStudents] = useState<number>((initialCls as any)?.capacity || (initialCls as any)?.strength || session?.defaultStudents || 38)
+  const [bookStudents, setBookStudents] = useState<number>(
+    (initialCls as any)?.capacity || (initialCls as any)?.strength || session?.defaultStudents || 0
+  )
 
   const currentTeacherDisplayName = isTeacher
     ? (currentUser?.full_name || teacherName || 'Current Teacher')
@@ -263,7 +265,7 @@ function SessionActionModalContent({
       const sub = matching[0]
       setBookSubjectCode(sub.code)
       setBookSubjectTitle(sub.title)
-      setBookLabKey((sub.labId || 'comp') as MasterRoutineItem['labKey'])
+      setBookLabKey((sub.labId || '') as MasterRoutineItem['labKey'])
       if (!isTeacher) {
         const teacher = infraFaculty.find((f) => f.id === sub.teacherId)
         setBookTeacher(teacher ? teacher.name : (sub as any).teacherName || '')
@@ -277,7 +279,7 @@ function SessionActionModalContent({
     const sub = infraSubjects.find((s) => s.code === code)
     if (sub) {
       setBookSubjectTitle(sub.title)
-      setBookLabKey((sub.labId || 'comp') as MasterRoutineItem['labKey'])
+      setBookLabKey((sub.labId || '') as MasterRoutineItem['labKey'])
       if (!isTeacher) {
         const teacher = infraFaculty.find((f) => f.id === sub.teacherId)
         setBookTeacher(teacher ? teacher.name : (sub as any).teacherName || '')
@@ -300,7 +302,7 @@ function SessionActionModalContent({
 
   // Existing session state initialized directly without cascading useEffect renders
   const [totalStudents, setTotalStudents] = useState<number>(
-    existingLog?.totalStudents || initialTotalStudents || session?.defaultStudents || 36
+    existingLog?.totalStudents || initialTotalStudents || session?.defaultStudents || 0
   )
   const [absentRolls, setAbsentRolls] = useState<number[]>(
     existingLog?.absentRolls || initialAbsentRolls || []
@@ -310,22 +312,27 @@ function SessionActionModalContent({
     existingLog?.absentStudents ?? initialAbsentCount ?? (initialAbsentRolls?.length || 0)
   )
   const [topicLearned, setTopicLearned] = useState<string>(existingLog?.topicLearned || '')
-  const [selectedLab] = useState<string>(existingLog?.lab || session?.lab || 'Computer Lab')
+  const currentLabKey = isBookingMode ? bookLabKey : (session?.labKey || existingLog?.labId || '')
+  const selectedLabKey = session?.labKey || existingLog?.labId || currentLabKey
+  const selectedLab = allLabs.find((lab) => lab.id === selectedLabKey)?.name || selectedLabKey || 'Laboratory'
   const [selectedTeacher] = useState<string>(existingLog?.teacher || session?.teacher || '')
   const [skipReason, setSkipReason] = useState<string>(
     existingLog?.skipReason || 'Theory Class Conducted in Classroom'
   )
 
-  const currentLabKey = isBookingMode ? bookLabKey : (session?.labKey || 'comp')
-  const targetLabInfo = (infraLabs || []).find(
-    (l) => l.id === currentLabKey || l.name?.toLowerCase().includes(currentLabKey.toLowerCase())
-  )
+  const targetLabInfo = currentLabKey
+    ? allLabs.find(
+        (lab) =>
+          lab.id === currentLabKey ||
+          lab.name.toLowerCase() === currentLabKey.toLowerCase()
+      )
+    : undefined
   const isLabUnderMaintenance = targetLabInfo?.status === 'Under Maintenance'
 
   // Dual-facility practical state
   const [isDualLab, setIsDualLab] = useState<boolean>(Boolean(session?.isDualLab))
   const [secondaryLabKey, setSecondaryLabKey] = useState<MasterRoutineItem['labKey']>(
-    (session?.secondaryLabKey || (bookLabKey === 'phys' ? 'comp' : 'phys')) as MasterRoutineItem['labKey']
+    (session?.secondaryLabKey || '') as MasterRoutineItem['labKey']
   )
   const [coTeacher, setCoTeacher] = useState<string>(session?.coTeacher || '')
   const isAlreadyLogged = Boolean(existingLog)
@@ -411,8 +418,20 @@ function SessionActionModalContent({
     setSubError(null)
 
     if (activeTab === 'book') {
-      const normPrimary = bookLabKey.toLowerCase().trim()
-      const normSecondary = isDualLab ? secondaryLabKey.toLowerCase().trim() : null
+      if (!allLabs.some((lab) => lab.id === bookLabKey)) {
+        setSubError('Select a configured facility before saving this timetable slot.')
+        setIsSubmitting(false)
+        return
+      }
+
+      if (isDualLab && !allLabs.some((lab) => lab.id === secondaryLabKey)) {
+        setSubError('Select a configured secondary facility before saving this timetable slot.')
+        setIsSubmitting(false)
+        return
+      }
+
+      const normPrimary = String(bookLabKey || '').toLowerCase().trim()
+      const normSecondary = isDualLab ? String(secondaryLabKey || '').toLowerCase().trim() : null
 
       if (isLabUnderMaintenance || maintenanceLabKeys.has(bookLabKey)) {
         setSubError(`Cannot book slot: "${targetLabInfo?.name || 'Selected laboratory'}" is currently Under Maintenance.`)
@@ -510,43 +529,49 @@ function SessionActionModalContent({
       }
       const dayObj = DAYS.find((d) => d.id === bookDayKey)
       const slotObj = allPeriods.find((s) => s.id === bookSlotId)
-      const labObj = allLabs.find((l) => l.id === bookLabKey) || allLabs[0]
+      const labObj = allLabs.find((l) => l.id === bookLabKey)
+      if (!labObj) {
+        setSubError('Select a configured facility before saving this timetable slot.')
+        setIsSubmitting(false)
+        return
+      }
 
-      const labCategory =
-        bookLabKey === 'comp'
-          ? 'Computer'
-          : bookLabKey === 'phys'
-          ? 'Physics'
-          : bookLabKey === 'chem'
-          ? 'Chemistry'
-          : (labObj?.name?.replace(/\s*Lab(oratory)?/i, '') || 'General')
+      const labCategory = labObj?.type
+        ? labObj.type.replace(/_lab$/, '').replace(/_/g, ' ')
+        : 'General'
 
       const dotColor =
-        bookLabKey === 'comp'
+        labObj?.type === 'computer_lab'
           ? 'bg-indigo-500'
-          : bookLabKey === 'phys'
+          : labObj?.type === 'physics_lab'
           ? 'bg-cyan-500'
-          : bookLabKey === 'chem'
+          : labObj?.type === 'chemistry_lab'
           ? 'bg-rose-500'
-          : 'bg-emerald-500'
+          : labObj?.type === 'biology_lab'
+          ? 'bg-emerald-500'
+          : 'bg-zinc-500'
 
       const accentColor =
-        bookLabKey === 'comp'
+        labObj?.type === 'computer_lab'
           ? 'border-l-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 text-zinc-950 dark:text-white'
-          : bookLabKey === 'phys'
+          : labObj?.type === 'physics_lab'
           ? 'border-l-cyan-500 bg-cyan-50/50 dark:bg-cyan-950/20 text-zinc-950 dark:text-white'
-          : bookLabKey === 'chem'
+          : labObj?.type === 'chemistry_lab'
           ? 'border-l-rose-500 bg-rose-50/50 dark:bg-rose-950/20 text-zinc-950 dark:text-white'
-          : 'border-l-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20 text-zinc-950 dark:text-white'
+          : labObj?.type === 'biology_lab'
+          ? 'border-l-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/20 text-zinc-950 dark:text-white'
+          : 'border-l-zinc-500 bg-zinc-50/50 dark:bg-zinc-950/20 text-zinc-950 dark:text-white'
 
       const badgeColor =
-        bookLabKey === 'comp'
+        labObj?.type === 'computer_lab'
           ? 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700'
-          : bookLabKey === 'phys'
+          : labObj?.type === 'physics_lab'
           ? 'bg-cyan-100 dark:bg-cyan-900/60 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-700'
-          : bookLabKey === 'chem'
+          : labObj?.type === 'chemistry_lab'
           ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-700'
-          : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700'
+          : labObj?.type === 'biology_lab'
+          ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-700'
+          : 'bg-zinc-100 dark:bg-zinc-900/60 text-zinc-800 dark:text-zinc-200 border-zinc-200 dark:border-zinc-700'
 
       const effectiveSpan = bookSpan || 1
       const combinedTimeSlot = (effectiveSpan > 1 && bookSlotId)
@@ -554,7 +579,7 @@ function SessionActionModalContent({
         : (slotObj?.label || '')
 
       const secondaryLabObj = isDualLab
-        ? (allLabs.find((l: any) => l.id === secondaryLabKey) || { name: 'Physics Lab' })
+        ? allLabs.find((lab) => lab.id === secondaryLabKey)
         : undefined
 
       const newSessionItem: MasterRoutineItem = {
@@ -678,6 +703,11 @@ function SessionActionModalContent({
         setIsSubmitting(false)
         return
       }
+      if (totalStudents < 1) {
+        setSubError('Enter the actual student count before saving the practical record.')
+        setIsSubmitting(false)
+        return
+      }
 
       const sanitizedRolls = Array.from(
         new Set(
@@ -729,7 +759,7 @@ function SessionActionModalContent({
           // Fallback server action persistence only if onSaveLog is not provided
           const res = await createPracticalLog({
             schedule_id: session.id,
-            lab_id: session.labKey || 'comp',
+            lab_id: session.labKey || '',
             teacher_id: selectedTeacher || session.teacher,
             date: effectiveSessionDate,
             period_label: session.timeSlot,
@@ -1120,7 +1150,7 @@ function SessionActionModalContent({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-sans">
+                  <div className={`grid ${isTeacher ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'} gap-2 font-sans`}>
                     <button
                       type="button"
                       onClick={() => setBookIsRecurring(false)}
@@ -1139,28 +1169,25 @@ function SessionActionModalContent({
                       </p>
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={isTeacher}
-                      onClick={() => !isTeacher && setBookIsRecurring(true)}
-                      className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-0.5 ${
-                        isTeacher
-                          ? 'opacity-40 cursor-not-allowed bg-zinc-100/50 dark:bg-zinc-800/30 border-zinc-200 dark:border-zinc-800'
-                          : 'cursor-pointer'
-                      } ${
-                        bookIsRecurring
-                          ? 'bg-indigo-50/90 dark:bg-indigo-950/50 border-indigo-500/80 ring-1 ring-indigo-500/40 text-indigo-950 dark:text-indigo-100 shadow-xs'
-                          : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Master Weekly Routine</span>
-                        {bookIsRecurring && <span className="h-2 w-2 rounded-full bg-indigo-500" />}
-                      </div>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        {isTeacher ? 'Requires Super Admin / Lab Incharge' : 'Permanent schedule repeating every week'}
-                      </p>
-                    </button>
+                    {!isTeacher && (
+                      <button
+                        type="button"
+                        onClick={() => setBookIsRecurring(true)}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-0.5 ${
+                          bookIsRecurring
+                            ? 'bg-indigo-50/90 dark:bg-indigo-950/50 border-indigo-500/80 ring-1 ring-indigo-500/40 text-indigo-950 dark:text-indigo-100 shadow-xs'
+                            : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Master Weekly Routine</span>
+                          {bookIsRecurring && <span className="h-2 w-2 rounded-full bg-indigo-500" />}
+                        </div>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Permanent schedule repeating every week
+                        </p>
+                      </button>
+                    )}
                   </div>
                 </div>
 

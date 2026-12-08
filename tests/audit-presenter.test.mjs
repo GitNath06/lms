@@ -43,10 +43,13 @@ test('Institutional Audit Presenter & Intelligence Engine Suite', async (t) => {
     assert.equal(nullFmt.isInitial, true)
     assert.equal(nullFmt.display, 'Unassigned (Initial)')
 
-    // 3b. Lab ID mapping
-    const labFmt = formatAuditValue('lab_id', 'chem')
-    assert.equal(labFmt.display, 'Chemistry Laboratory')
+    // 3b. Laboratory display names come from the supplied facility records.
+    const facilities = [{ id: 'chem', name: 'Official Chemistry Room', code: 'CHEM' }]
+    const labFmt = formatAuditValue('lab_id', 'chem', facilities)
+    assert.equal(labFmt.display, 'Official Chemistry Room')
     assert.equal(labFmt.badgeStyle, 'indigo')
+    assert.equal(resolveLabName('chem', facilities), 'Official Chemistry Room')
+    assert.equal(resolveLabName('chem'), 'chem')
 
     // 3c. Status formatting with semantic badges
     const maintFmt = formatAuditValue('status', 'Under Maintenance')

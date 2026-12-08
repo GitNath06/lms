@@ -125,7 +125,7 @@ export async function getSimulatorStationState(
       id: ws.id,
       label: ws.label,
       labId: ws.lab_id || 'comp',
-      labName: ws.lab_name || 'Computer Laboratory',
+      labName: ws.lab_name || ws.lab_id || 'Facility unavailable',
       isBound: Boolean(ws.machine_guid),
       machineGuid: ws.machine_guid || null,
       pairingToken: ws.pairing_token || null,

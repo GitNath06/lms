@@ -15,48 +15,21 @@ import {
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { MasterRoutineItem } from '@/lib/master-data'
-import { useInfrastructureState, LabFacilityItem } from '@/hooks/use-infrastructure-state'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
+import type { LabFacilityItem } from '@/hooks/use-infrastructure-state'
 
 interface FacilityTelemetryCardProps {
   ongoingSessions: MasterRoutineItem[]
   onOpenSession: (session: MasterRoutineItem) => void
-  onQuickBook: (labName: string) => void
+  onQuickBook: (lab: LabFacilityItem) => void
 }
 
-const FALLBACK_LABS: LabFacilityItem[] = [
-  {
-    id: 'comp',
-    code: 'LAB-COMP-01',
-    name: 'Computer Engineering Lab 01',
-    type: 'computer_lab',
-    capacity: 40,
-    status: 'Operational',
-  },
-  {
-    id: 'phys',
-    code: 'LAB-PHYS-01',
-    name: 'Physics Laboratory',
-    type: 'physics_lab',
-    capacity: 38,
-    status: 'Operational',
-  },
-  {
-    id: 'chem',
-    code: 'LAB-CHEM-01',
-    name: 'Chemistry Laboratory',
-    type: 'chemistry_lab',
-    capacity: 40,
-    status: 'Operational',
-  },
-]
-
-function getLabIcon(type?: string, name?: string) {
+function getLabIcon(type?: string) {
   const t = (type || '').toLowerCase()
-  const n = (name || '').toLowerCase()
-  if (t === 'physics_lab' || n.includes('phys')) return Atom
-  if (t === 'chemistry_lab' || n.includes('chem')) return FlaskRound
-  if (t === 'biology_lab' || n.includes('bio') || n.includes('life')) return Dna
-  if (t === 'electronics_lab' || n.includes('elec') || n.includes('hardware')) return Cpu
+  if (t === 'physics_lab') return Atom
+  if (t === 'chemistry_lab') return FlaskRound
+  if (t === 'biology_lab') return Dna
+  if (t === 'electronics_lab') return Cpu
   return Terminal
 }
 
@@ -65,12 +38,12 @@ export default function FacilityTelemetryCard({
   onOpenSession,
   onQuickBook,
 }: FacilityTelemetryCardProps) {
-  const { labs: infraLabs } = useInfrastructureState()
+  const { labs: infraLabs, isLoading } = useInfrastructureState()
 
   // Filter to active/operational facilities, keeping under-maintenance visible with explicit badge
-  const displayLabs = (infraLabs && infraLabs.length > 0)
-    ? infraLabs.filter((l: any) => l.is_active !== false && l.status !== 'Inactive')
-    : FALLBACK_LABS
+  const displayLabs = infraLabs.filter(
+    (lab) => lab.status === 'Operational' || lab.status === 'Under Maintenance'
+  )
 
   const occupiedCount = displayLabs.filter((lab) => {
     if (lab.status === 'Under Maintenance') return false
@@ -113,8 +86,12 @@ export default function FacilityTelemetryCard({
       </CardHeader>
 
       <CardContent className="p-2.5 sm:p-3 space-y-2">
-        {displayLabs.map((lab) => {
-          const Icon = getLabIcon(lab.type, lab.name)
+        {isLoading && displayLabs.length === 0 ? (
+          <div className="py-4 text-center text-xs text-zinc-500">Loading facility data...</div>
+        ) : displayLabs.length === 0 ? (
+          <div className="py-4 text-center text-xs text-zinc-500">No facilities are configured.</div>
+        ) : displayLabs.map((lab) => {
+          const Icon = getLabIcon(lab.type)
           const isMaintenance = lab.status === 'Under Maintenance'
 
           const activeSession = !isMaintenance
@@ -157,7 +134,7 @@ export default function FacilityTelemetryCard({
                       {lab.name}
                     </h4>
                     <span className="text-[11px] text-zinc-500 dark:text-slate-400 font-mono">
-                      {lab.code || lab.id.toUpperCase()}
+                      {lab.code || lab.id}
                     </span>
                   </div>
                 </div>
@@ -229,11 +206,12 @@ export default function FacilityTelemetryCard({
                 <div className="mt-1.5 pt-1.5 border-t border-zinc-200/60 dark:border-border-subtle flex items-center justify-between text-xs font-sans text-zinc-600 dark:text-slate-300">
                   <span className="flex items-center gap-1.5">
                     <Users className="h-3.5 w-3.5 text-zinc-500 dark:text-slate-400" />
-                    Capacity: {lab.capacity} Workstations
+                    Capacity:{' '}
+                    {lab.capacity > 0 ? `${lab.capacity} Workstations` : 'Not configured'}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onQuickBook(lab.name)}
+                    onClick={() => onQuickBook(lab)}
                     className="text-indigo-600 dark:text-indigo-400 text-xs font-bold flex items-center gap-1 hover:underline cursor-pointer"
                   >
                     <CalendarPlus className="h-3.5 w-3.5" />

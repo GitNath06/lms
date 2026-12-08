@@ -3,6 +3,11 @@
 import { revalidatePath } from 'next/cache'
 import { getPgPool } from '@/lib/db'
 import { getServerUserScope } from '@/lib/context/server-user-scope'
+import {
+  DEFAULT_CALENDAR_SETTINGS,
+  normalizeCalendarSettings,
+  type CalendarSettings,
+} from '@/lib/calendar-settings'
 
 // Server-side in-memory cache for fast read path (5 min TTL)
 const settingsCache = new Map<string, { value: any; timestamp: number }>()
@@ -43,6 +48,33 @@ export async function getInstitutionSetting<T>(key: string, fallback: T): Promis
   } catch (err) {
     console.warn(`[LMR] Failed to fetch setting "${key}" from PostgreSQL, using fallback:`, err)
     return fallback
+  }
+}
+
+export async function getCalendarSettingsAction(): Promise<
+  | { success: true; data: CalendarSettings }
+  | { success: false; error: string }
+> {
+  try {
+    const result = await getPgPool().query(
+      'SELECT value FROM public.institution_settings WHERE key = $1 LIMIT 1;',
+      ['calendar_settings']
+    )
+
+    if (result.rows.length === 0) {
+      return { success: true, data: DEFAULT_CALENDAR_SETTINGS }
+    }
+
+    return {
+      success: true,
+      data: normalizeCalendarSettings(result.rows[0].value),
+    }
+  } catch (err) {
+    console.error('[LMR] Unable to read authoritative calendar settings:', err)
+    return {
+      success: false,
+      error: 'Institutional calendar settings could not be verified.',
+    }
   }
 }
 
@@ -179,6 +211,9 @@ export async function updateInstitutionSetting<T>(
       return { success: true }
     }
 
+    const valueToPersist = key === 'calendar_settings'
+      ? normalizeCalendarSettings(value)
+      : value
     const pool = getPgPool()
     await pool.query(
       `
@@ -189,7 +224,7 @@ export async function updateInstitutionSetting<T>(
         updated_at = now(),
         updated_by = EXCLUDED.updated_by;
       `,
-      [key, JSON.stringify(value), scope.userId || null]
+      [key, JSON.stringify(valueToPersist), scope.userId || null]
     )
 
     // Invalidate server cache

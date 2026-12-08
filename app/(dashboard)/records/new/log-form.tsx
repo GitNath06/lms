@@ -93,7 +93,7 @@ export default function LogForm({
         id: clsName.toLowerCase().replace(/[^a-z0-9]/g, ''),
         name: clsName,
         section: 'A',
-        capacity: 40,
+        capacity: 0,
         stream: clsName.includes('11') || clsName.includes('12') ? 'Science' : 'General',
         is_active: true,
       }))
@@ -140,7 +140,7 @@ export default function LogForm({
     return Array.from(map.values())
   }, [teachers, infraFaculty])
 
-  const defaultClass = availableClasses[0] || { id: '', name: 'Select Class', capacity: 40 }
+  const defaultClass = availableClasses[0] || { id: '', name: 'Select Class', capacity: 0 }
   const [selectedClassId, setSelectedClassId] = useState<string>(defaultClass.id)
   const activeClassObj = availableClasses.find((c: any) => c.id === selectedClassId) || defaultClass
 
@@ -198,7 +198,7 @@ export default function LogForm({
     return getSubjectsForClassObj(activeClassObj?.name, activeClassObj?.id)
   }, [isTeacher, scopedOptions, activeClassObj, getSubjectsForClassObj])
 
-  const initialSub = classSubjects[0] || { code: '', title: '', labId: 'comp' }
+  const initialSub = classSubjects[0] || { code: '', title: '', labId: '' }
 
   const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>(initialSub.code)
 
@@ -214,7 +214,7 @@ export default function LogForm({
   }, [classSubjects, selectedSubjectCode])
 
   // 1. Facility & In-Charge (Auto-synced to subject's designated teacher & room)
-  const [selectedLabId, setSelectedLabId] = useState<string>(initialSub.labId || effectiveLabs[0]?.id || 'comp')
+  const [selectedLabId, setSelectedLabId] = useState<string>(initialSub.labId || effectiveLabs[0]?.id || '')
   const [selectedTeacherId, setSelectedTeacherId] = useState<string>(
     isTeacher
       ? scopedOptions?.teacher?.id || effectiveTeachers[0]?.id || ''
@@ -222,7 +222,7 @@ export default function LogForm({
   )
   const [isDualLab, setIsDualLab] = useState<boolean>(false)
   const [secondaryLabId, setSecondaryLabId] = useState<string>(
-    effectiveLabs.find((l) => l.id !== (initialSub.labId || effectiveLabs[0]?.id || 'comp'))?.id || effectiveLabs[1]?.id || effectiveLabs[0]?.id || 'comp'
+    effectiveLabs.find((l) => l.id !== (initialSub.labId || effectiveLabs[0]?.id))?.id || effectiveLabs[1]?.id || effectiveLabs[0]?.id || ''
   )
 
   // 2. Session Date

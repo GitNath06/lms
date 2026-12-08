@@ -130,6 +130,12 @@ Task 98 establishes a hardware-anchored security perimeter:
 5. **Clean Unverified Screen**: Stripped dev environment bypass and faculty view button; anchored institutional footer with `INSTITUTION_NAME` (`Ratna Rajya Laxmi Secondary School`).
 6. **Distinct Shortcut Icon & Dual-Desktop Self-Healing**: Updated shortcut icon from generic computer monitor (`shell32.dll,23`) to distinctive Windows Help orb (`imageres.dll,99`). Shortcuts are provisioned to both Public Desktop and User Desktop, with automatic boot-time self-healing from Windows Startup.
 
+## 7. Installer Targeting & Enrollment Conflict Correction (2026-12-07)
+
+- Generated installers now require the download route to inject the requested server URL; an unconfigured installer stops instead of silently targeting `localhost:3000`.
+- The PowerShell download command removes any previous temp installer and launches only after a successful, non-empty download. The installer also stops if its agent script cannot be fetched, rather than reporting setup success with a stale script.
+- The hostname-mismatch workstation-code prompt remains unchanged.
+- A machine GUID already bound to another workstation now returns HTTP `409 Conflict` with the existing workstation label. The client distinguishes this and other HTTP responses from genuine network failures.
 
 
 

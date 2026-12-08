@@ -747,74 +747,6 @@ export function WorkstationIssueDrawer({
                     </div>
 
                     {/* Silicon TOFU Hardware Lock Card */}
-                    {workstation.machine_guid && (
-                      <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3.5 space-y-3">
-                        <div className="flex items-start justify-between gap-3 flex-wrap">
-                          <div className="flex items-start gap-2.5">
-                            <div className="h-7 w-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5 shadow-xs">
-                              <ShieldCheck className="h-4 w-4" />
-                            </div>
-                            <div>
-                              <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                                <span>Silicon TOFU Lock Enforced</span>
-                              </div>
-                              <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">
-                                Bound to physical silicon ({workstation.machine_guid.slice(-17)}). Zero URL spoofing permitted.
-                              </div>
-                            </div>
-                          </div>
-
-                          {isPrivileged && (
-                            <div className="shrink-0">
-                              {confirmResetLock ? (
-                                <div className="flex items-center gap-2">
-                                  <Button
-                                    type="button"
-                                    variant="destructive"
-                                    size="sm"
-                                    disabled={isResettingLock}
-                                    onClick={executeResetHardwareLock}
-                                    className="h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs gap-1.5 cursor-pointer shadow-md"
-                                  >
-                                    <RotateCcw className={`h-3.5 w-3.5 ${isResettingLock ? 'animate-spin' : ''}`} />
-                                    <span>Confirm Unbind</span>
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={isResettingLock}
-                                    onClick={() => setConfirmResetLock(false)}
-                                    className="h-8 px-2.5 rounded-xl text-slate-400 hover:text-white text-xs cursor-pointer"
-                                  >
-                                    Cancel
-                                  </Button>
-                                </div>
-                              ) : (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={isResettingLock}
-                                  onClick={() => setConfirmResetLock(true)}
-                                  className="h-8 px-3 rounded-xl border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-bold text-xs gap-1.5 cursor-pointer transition-colors shadow-xs"
-                                  title="Unbind current hardware GUID to allow new physical machine pairing"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                  <span>Reset Hardware Lock</span>
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {confirmResetLock && (
-                          <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-[11px] text-rose-300">
-                            <strong>Motherboard or NIC replaced?</strong> Resetting will release the cryptographic lock on {workstation.label}. The next computer executing <code className="font-mono text-white">labsync-agent.ps1</code> with station code &quot;{workstation.label}&quot; will automatically bind to this station.
-                          </div>
-                        )}
-                      </div>
-                    )}
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#0E1526] p-5 shadow-xl space-y-4">
@@ -834,8 +766,8 @@ export function WorkstationIssueDrawer({
                       </div>
 
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-zinc-600 dark:text-slate-400 bg-zinc-100 dark:bg-white/[0.04] border border-zinc-200 dark:border-white/10 px-3 py-1 rounded-full shadow-xs">
-                        <span className="h-1.5 w-1.5 rounded-full bg-zinc-400 dark:bg-slate-500" />
-                        <span>Agent Not Connected</span>
+                        <span className={`h-1.5 w-1.5 rounded-full ${workstation.machine_guid ? 'bg-amber-400' : 'bg-zinc-400 dark:bg-slate-500'}`} />
+                        <span>{workstation.machine_guid ? 'Bound (No Telemetry)' : 'Agent Not Connected'}</span>
                       </span>
                     </div>
 
@@ -869,6 +801,76 @@ export function WorkstationIssueDrawer({
                         <Copy className="h-3.5 w-3.5 text-zinc-400 dark:text-slate-400 shrink-0" />
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {/* Silicon TOFU Hardware Lock Card (Always visible when bound, even without telemetry) */}
+                {workstation.machine_guid && (
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="flex items-start gap-2.5">
+                        <div className="h-7 w-7 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5 shadow-xs">
+                          <ShieldCheck className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <span>Silicon TOFU Lock Enforced</span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-400 font-mono mt-0.5">
+                            Bound to physical silicon ({workstation.machine_guid.slice(-17)}). Zero URL spoofing permitted.
+                          </div>
+                        </div>
+                      </div>
+
+                      {isPrivileged && (
+                        <div className="shrink-0">
+                          {confirmResetLock ? (
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={isResettingLock}
+                                onClick={executeResetHardwareLock}
+                                className="h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs gap-1.5 cursor-pointer shadow-md"
+                              >
+                                <RotateCcw className={`h-3.5 w-3.5 ${isResettingLock ? 'animate-spin' : ''}`} />
+                                <span>Confirm Unbind</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isResettingLock}
+                                onClick={() => setConfirmResetLock(false)}
+                                className="h-8 px-2.5 rounded-xl text-slate-400 hover:text-white text-xs cursor-pointer"
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isResettingLock}
+                              onClick={() => setConfirmResetLock(true)}
+                              className="h-8 px-3 rounded-xl border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-bold text-xs gap-1.5 cursor-pointer transition-colors shadow-xs"
+                              title="Unbind current hardware GUID to allow new physical machine pairing"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Reset Hardware Lock</span>
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {confirmResetLock && (
+                      <div className="p-2.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-[11px] text-rose-300">
+                        <strong>Motherboard or NIC replaced?</strong> Resetting will release the cryptographic lock on {workstation.label}. The next computer executing <code className="font-mono text-white">labsync-agent.ps1</code> with station code &quot;{workstation.label}&quot; will automatically bind to this station.
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -38,6 +38,7 @@ import { CanvasMinimapRadar } from '@/components/computer-lab/canvas-minimap-rad
 import { CadInspectorDrawer } from './cad-inspector-drawer'
 import { AgentDownloadModal } from './agent-download-modal'
 import { useCanvasViewport } from '@/hooks/use-canvas-viewport'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import {
   getWorkstationBoardData,
   updateWorkstationPositions,
@@ -75,13 +76,6 @@ interface AdminFloorArchitectProps {
   isEditModeUnlocked: boolean
 }
 
-const LAB_OPTIONS = [
-  { id: 'comp', name: 'Computer Lab 01', type: 'computer_lab' },
-  { id: 'phys', name: 'Physics Laboratory', type: 'physics_lab' },
-  { id: 'chem', name: 'Chemistry Laboratory', type: 'chemistry_lab' },
-  { id: 'bio', name: 'Biology Laboratory', type: 'biology_lab' },
-]
-
 function areWorkstationsMatching(
   a: WorkstationWithIssues[],
   b: WorkstationWithIssues[]
@@ -107,6 +101,7 @@ function areWorkstationsMatching(
 export default function AdminFloorArchitect({
   isEditModeUnlocked,
 }: AdminFloorArchitectProps) {
+  const { labs } = useInfrastructureState()
   const [selectedLabId, setSelectedLabId] = useState<string>('comp')
   const [boardData, setBoardData] = useState<WorkstationBoardData | null>(null)
   const [localWorkstations, setLocalWorkstations] = useState<WorkstationWithIssues[]>([])
@@ -1963,7 +1958,7 @@ export default function AdminFloorArchitect({
                     Provision New Workstation
                   </h3>
                   <p className="text-[11px] text-zinc-500 dark:text-slate-400">
-                    Add a physical computing terminal to {LAB_OPTIONS.find((l) => l.id === selectedLabId)?.name}
+                    Add a physical computing terminal to {labs.find((lab) => lab.id === selectedLabId)?.name || 'Facility unavailable'}
                   </p>
                 </div>
               </div>
@@ -2596,6 +2591,7 @@ export default function AdminFloorArchitect({
         isOpen={isAgentDownloadModalOpen}
         onClose={() => setIsAgentDownloadModalOpen(false)}
         defaultLabId={selectedLabId}
+        labs={labs}
       />
     </div>
   )

@@ -63,7 +63,8 @@ if ($configFile -and (Test-Path $configFile)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($resolvedServerUrl)) {
-    $resolvedServerUrl = "http://localhost:3000"
+    Write-Host "[!] LabSync server URL is missing from the agent configuration." -ForegroundColor Red
+    exit 1
 }
 
 if ([string]::IsNullOrWhiteSpace($resolvedStationCode)) {
@@ -268,7 +269,7 @@ catch {
         Write-Host ""
         Write-Host "  ACTION REQUIRED:" -ForegroundColor White
         Write-Host "  Workstation '$resolvedStationCode' was previously locked to a different machine." -ForegroundColor White
-        Write-Host "  1. Open http://localhost:3000/admin (CAD Floor Plan) as Lab In-Charge" -ForegroundColor Cyan
+        Write-Host "  1. Open $resolvedServerUrl/admin (CAD Floor Plan) as Lab In-Charge" -ForegroundColor Cyan
         Write-Host "  2. Select '$resolvedStationCode' and click 'Reset Hardware Binding'" -ForegroundColor Cyan
         Write-Host "  3. Double-click 'LabSync Student Portal' on this desktop to complete binding!" -ForegroundColor Cyan
         Write-Host "==========================================================================" -ForegroundColor Red
@@ -285,6 +286,27 @@ catch {
         Write-Host "==========================================================================" -ForegroundColor Red
         Write-Host "  Server Response: $serverErrorMsg" -ForegroundColor Yellow
         Write-Host "  Ensure '$resolvedStationCode' exists in laboratory '$resolvedLabId' on the floor plan." -ForegroundColor White
+        Write-Host "==========================================================================" -ForegroundColor Red
+    } elseif ($statusCode -eq 409) {
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  [!] MACHINE ALREADY ENROLLED" -ForegroundColor Yellow
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  Server Response: $serverErrorMsg" -ForegroundColor Yellow
+        Write-Host "  This machine cannot be bound to two workstations at once." -ForegroundColor White
+        Write-Host "  Do not reset the existing binding unless the workstation assignment should change." -ForegroundColor White
+        Write-Host "==========================================================================" -ForegroundColor Red
+    } elseif ($statusCode -ge 400 -and $statusCode -lt 500) {
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  [!] SERVER REJECTED THE HANDSHAKE (HTTP $statusCode)" -ForegroundColor Yellow
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  Server Response: $serverErrorMsg" -ForegroundColor Yellow
+        Write-Host "==========================================================================" -ForegroundColor Red
+    } elseif ($statusCode -ge 500) {
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  [!] LABSYNC SERVER ERROR (HTTP $statusCode)" -ForegroundColor Yellow
+        Write-Host "==========================================================================" -ForegroundColor Red
+        Write-Host "  Server Response: $serverErrorMsg" -ForegroundColor Yellow
+        Write-Host "  The server responded, but could not complete the handshake." -ForegroundColor White
         Write-Host "==========================================================================" -ForegroundColor Red
     } else {
         Write-Host "==========================================================================" -ForegroundColor Red

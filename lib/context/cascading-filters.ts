@@ -1,5 +1,6 @@
 import { matchesGrade } from '@/lib/master-data'
 import type { UserScopeContext } from '@/lib/context/user-scope'
+import { resolveLabFacilityName } from '@/lib/lab-facilities'
 
 export interface CascadingSelections {
   labId?: string
@@ -67,8 +68,8 @@ export function getCascadingOptions(
         code: s.code,
         title: s.title || s.name || s.code,
         grade: s.grade,
-        labId: s.labId || 'comp',
-        labName: s.lab || 'Laboratory',
+        labId: s.labId || '',
+        labName: resolveLabFacilityName(s.labId, customData.labs || []),
       }))
     : (!scope.isPrivileged && scope.assignedSubjects && scope.assignedSubjects.length > 0)
     ? scope.assignedSubjects
@@ -87,8 +88,8 @@ export function getCascadingOptions(
           code: s.code,
           title: s.title || s.name || s.code,
           grade: s.grade,
-          labId: s.labId || 'comp',
-          labName: s.lab || 'Laboratory',
+          labId: s.labId || '',
+          labName: resolveLabFacilityName(s.labId, customData.labs || []),
         }))
         baseClasses = baseClasses.filter((c) =>
           teacherSubs.some((ts: any) => matchesGrade(ts.grade, c.name))

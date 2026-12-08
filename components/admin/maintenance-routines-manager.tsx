@@ -44,6 +44,7 @@ import {
 import { getMaintenanceRoutineTemplates } from '@/app/actions/maintenance-templates'
 import CreatePlanModal from '@/components/maintenance/create-plan-modal'
 import { MaintenanceTemplateManager } from '@/components/admin/maintenance-template-manager'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import type { MaintenanceRoutineTemplateRow } from '@/types/database'
 
 interface MaintenanceRoutinesManagerProps {
@@ -51,19 +52,11 @@ interface MaintenanceRoutinesManagerProps {
   triggerToast: (msg: string) => void
 }
 
-const LAB_LABELS: Record<string, string> = {
-  comp: 'Computer Lab 01',
-  phys: 'Physics Laboratory',
-  chem: 'Chemistry Laboratory',
-  bio: 'Biology Laboratory',
-  elec: 'Electronics Laboratory',
-  all: 'All Facilities',
-}
-
 export default function MaintenanceRoutinesManager({
   isEditModeUnlocked,
   triggerToast,
 }: MaintenanceRoutinesManagerProps) {
+  const { labs } = useInfrastructureState()
   const [plans, setPlans] = useState<MaintenancePlanRecord[]>([])
   const [templates, setTemplates] = useState<MaintenanceRoutineTemplateRow[]>([])
   const [activeView, setActiveView] = useState<'routines' | 'templates'>('routines')
@@ -161,7 +154,7 @@ export default function MaintenanceRoutinesManager({
       severity: preset.severity as any,
       checklist,
       target_role: 'lab_incharge',
-      description: `Official laboratory preventive routine for ${LAB_LABELS[preset.lab_id] || preset.lab_id}.`,
+      description: `Official laboratory preventive routine for ${labs.find((lab) => lab.id === preset.lab_id)?.name || preset.lab_id}.`,
       is_active: true,
     })
 
@@ -182,21 +175,22 @@ export default function MaintenanceRoutinesManager({
         const q = searchQuery.toLowerCase()
         const matchesTitle = p.title.toLowerCase().includes(q)
         const matchesCat = (p.category || '').toLowerCase().includes(q)
-        const matchesLab = (LAB_LABELS[p.lab_id] || p.lab_id).toLowerCase().includes(q)
+        const matchesLab = (labs.find((lab) => lab.id === p.lab_id)?.name || p.lab_id).toLowerCase().includes(q)
         const matchesChecklist = p.checklist?.some((c) => c.toLowerCase().includes(q))
         if (!matchesTitle && !matchesCat && !matchesLab && !matchesChecklist) return false
       }
       return true
     })
-  }, [plans, labFilter, statusFilter, searchQuery])
+  }, [plans, labs, labFilter, statusFilter, searchQuery])
 
   const stats = useMemo(() => {
     const total = plans.length
     const active = plans.filter((p) => p.is_active).length
-    const compCount = plans.filter((p) => p.lab_id === 'comp').length
-    const scienceCount = plans.filter((p) => p.lab_id !== 'comp').length
+    const computerLabIds = new Set(labs.filter((lab) => lab.type === 'computer_lab').map((lab) => lab.id))
+    const compCount = plans.filter((p) => computerLabIds.has(p.lab_id)).length
+    const scienceCount = total - compCount
     return { total, active, compCount, scienceCount }
-  }, [plans])
+  }, [plans, labs])
 
   return (
     <div className="space-y-5 font-sans">
@@ -345,11 +339,9 @@ export default function MaintenanceRoutinesManager({
               className="h-8.5 px-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none"
             >
               <option value="all">All Laboratories</option>
-              <option value="comp">Computer Lab 01</option>
-              <option value="phys">Physics Laboratory</option>
-              <option value="chem">Chemistry Laboratory</option>
-              <option value="bio">Biology Laboratory</option>
-              <option value="elec">Electronics Laboratory</option>
+              {labs.map((lab) => (
+                <option key={lab.id} value={lab.id}>{lab.name}</option>
+              ))}
             </select>
 
             <select
@@ -448,7 +440,7 @@ export default function MaintenanceRoutinesManager({
                             {plan.lab_id}
                           </span>
                           <span className="block admin-type-subtext mt-0.5">
-                            {LAB_LABELS[plan.lab_id] || plan.lab_id}
+                            {labs.find((lab) => lab.id === plan.lab_id)?.name || plan.lab_id}
                           </span>
                         </td>
 

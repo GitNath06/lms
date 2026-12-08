@@ -37,7 +37,7 @@ export const LAYOUT_PRESETS: LayoutPresetInfo[] = [
     title: 'Default Lab Layout (48 PCs)',
     description: 'Standard institutional laboratory setup: Left Wing (Rows A–F) and Right Wing (Rows G–L) with central aisle.',
     capacityHint: '48 PCs (2 Wings · 6 Rows · 4 Cols)',
-    recommendedFor: 'Computer Lab 01 standard configuration',
+    recommendedFor: 'Computer laboratory standard configuration',
   },
 ]
 

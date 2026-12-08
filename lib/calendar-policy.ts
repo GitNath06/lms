@@ -4,14 +4,12 @@
  * and Sunday Week Off Policy.
  */
 
-import { DEFAULT_HOLIDAYS, type HolidayItem, isDateWithinHoliday } from '@/lib/master-data'
-import { getInstitutionSetting } from '@/app/actions/settings'
+import { type HolidayItem, isDateWithinHoliday } from '@/lib/master-data'
+import { getCalendarSettingsAction } from '@/app/actions/settings'
+import { getAcademicHolidays } from '@/app/actions/holidays'
+import type { CalendarSettings } from '@/lib/calendar-settings'
 
-export interface CalendarSettings {
-  startDay?: 'sun' | 'mon'
-  sundayWeekend?: boolean
-  saturdayWeekend?: boolean
-}
+export type { CalendarSettings } from '@/lib/calendar-settings'
 
 export interface DateSuspensionStatus {
   isSuspended: boolean
@@ -28,13 +26,13 @@ export interface DateSuspensionStatus {
 export function evaluateDateSuspension(
   dateStrInput: string | Date,
   customHolidays?: HolidayItem[],
-  settings?: CalendarSettings
+  settings?: Partial<CalendarSettings>
 ): DateSuspensionStatus {
   const dateStr = typeof dateStrInput === 'string'
     ? dateStrInput.split('T')[0].trim()
     : dateStrInput.toISOString().split('T')[0]
 
-  const holidaysList = customHolidays && customHolidays.length > 0 ? customHolidays : DEFAULT_HOLIDAYS
+  const holidaysList = customHolidays ?? []
 
   // 1. Check Official Institutional & Cultural Holidays
   const matchingHoliday = holidaysList.find((h) => isDateWithinHoliday(dateStr, h))
@@ -56,10 +54,9 @@ export function evaluateDateSuspension(
   const d = new Date(Date.UTC(year, month - 1, day, 12, 0, 0))
   const dayIndex = d.getUTCDay() // 0 = Sunday, 6 = Saturday
 
-  const saturdayWeekend = settings?.saturdayWeekend !== false // default: true
   const sundayWeekend = Boolean(settings?.sundayWeekend) // default: false (Nepal standard work day unless toggled ON)
 
-  if (dayIndex === 6 && saturdayWeekend) {
+  if (dayIndex === 6) {
     return {
       isSuspended: true,
       type: 'recess',
@@ -92,22 +89,24 @@ export async function checkServerDateSuspension(
   dateStrInput: string | Date
 ): Promise<DateSuspensionStatus> {
   try {
-    const [calSettings, dynamicHolidays] = await Promise.all([
-      getInstitutionSetting<CalendarSettings>('calendar_settings', {
-        startDay: 'sun',
-        sundayWeekend: false,
-        saturdayWeekend: true,
-      }),
-      getInstitutionSetting<HolidayItem[]>('academic_holidays', DEFAULT_HOLIDAYS),
+    const [calendarSettingsResult, dynamicHolidays] = await Promise.all([
+      getCalendarSettingsAction(),
+      getAcademicHolidays(),
     ])
 
-    return evaluateDateSuspension(dateStrInput, dynamicHolidays, calSettings)
+    if (!calendarSettingsResult.success) {
+      throw new Error(calendarSettingsResult.error)
+    }
+
+    return evaluateDateSuspension(dateStrInput, dynamicHolidays, calendarSettingsResult.data)
   } catch (err) {
-    console.warn('[LMR] Fallback evaluating date suspension without DB settings:', err)
-    return evaluateDateSuspension(dateStrInput, DEFAULT_HOLIDAYS, {
-      startDay: 'sun',
-      sundayWeekend: false,
-      saturdayWeekend: true,
-    })
+    console.error('[LMR] Unable to verify calendar suspension policy:', err)
+    return {
+      isSuspended: true,
+      type: 'recess',
+      title: 'Calendar Policy Verification Required',
+      badge: 'Verification Required',
+      description: 'Practical logging is paused because institutional calendar settings could not be verified.',
+    }
   }
 }

@@ -86,6 +86,10 @@ export interface PrintLayoutProps {
 
   // Optional serif styling for inner sheet
   fontSerif?: boolean
+
+  // Optional layout overrides (backwards compatible)
+  defaultOrientation?: 'landscape' | 'portrait'
+  hideSignatories?: boolean
 }
 
 export default function PrintLayout({
@@ -112,6 +116,8 @@ export default function PrintLayout({
   signatureTier = '2-tier',
   footerNote = 'Certified Institutional Audit Copy',
   fontSerif = false,
+  defaultOrientation = 'landscape',
+  hideSignatories = false,
 }: PrintLayoutProps) {
   // Refinement #4: Deterministic SSR hydration
   const [internalDensity, setInternalDensity] = useState<PrintDensityMode>(densityMode || 'detailed')
@@ -146,10 +152,11 @@ export default function PrintLayout({
   }
 
   // Dual orientation switch
-  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape')
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(defaultOrientation)
 
   // Configurable Signatories State
   const [selectedSignatoryKeys, setSelectedSignatoryKeys] = useState<SignatoryRoleKey[]>(() => {
+    if (hideSignatories) return []
     if (signatureTier === '3-tier') return ['teacher', 'incharge', 'hod']
     return ['incharge', 'hod']
   })
@@ -162,13 +169,14 @@ export default function PrintLayout({
   }
 
   // Resolved Signatories List
-  const resolvedSignatories: SignatoryItem[] =
-    signatories && signatories.length > 0 && selectedSignatoryKeys.length === 0
-      ? signatories
-      : selectedSignatoryKeys.map((k) => STANDARD_SIGNATORIES[k])
+  const resolvedSignatories: SignatoryItem[] = hideSignatories
+    ? []
+    : signatories && signatories.length > 0 && selectedSignatoryKeys.length === 0
+    ? signatories
+    : selectedSignatoryKeys.map((k) => STANDARD_SIGNATORIES[k])
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-16 font-sans print:p-0 print:m-0 print:max-w-none print:w-full print:space-y-0">
+    <div className="max-w-7xl mx-auto space-y-6 pb-28 md:pb-16 font-sans print:p-0 print:m-0 print:max-w-none print:w-full print:space-y-0">
       {/* Universal Dynamic Print CSS for Orientation & Register Density */}
       <style
         dangerouslySetInnerHTML={{
@@ -325,6 +333,7 @@ export default function PrintLayout({
           )}
 
           {/* Signatories Configurator Popover */}
+          {!hideSignatories && (
           <PopoverPrimitive.Root open={isSignatoryMenuOpen} onOpenChange={setIsSignatoryMenuOpen}>
             <PopoverPrimitive.Trigger asChild>
               <Button
@@ -349,7 +358,7 @@ export default function PrintLayout({
                       Signatory Blocks
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono text-zinc-400">NEB Official</span>
+                  <span className="text-[10px] font-mono text-zinc-400">School Sign-Off</span>
                 </div>
 
                 {/* Checkbox Options */}
@@ -428,6 +437,7 @@ export default function PrintLayout({
               </PopoverPrimitive.Content>
             </PopoverPrimitive.Portal>
           </PopoverPrimitive.Root>
+          )}
 
           <Link href={backHref}>
             <Button variant="outline" size="sm" className="h-9 px-3 text-xs gap-1.5 rounded-xl cursor-pointer">

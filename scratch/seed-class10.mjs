@@ -1,3 +1,5 @@
+import '../scripts/lib/require-dev-supabase-target.mjs'
+
 import fs from 'fs'
 import path from 'path'
 import pg from 'pg'
@@ -75,7 +77,6 @@ try {
       }
     }
   }
-
   await pool.query('COMMIT')
   console.log('Successfully enrolled Class 10 students and created baseline seat plan!')
 } catch (err) {

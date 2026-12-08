@@ -126,14 +126,16 @@ export async function reportIncident(data: Omit<LabIncidentRecord, 'id' | 'creat
       }
     }
 
-    const labName =
-      data.lab_id === 'chem'
-        ? 'Chemistry Laboratory'
-        : data.lab_id === 'phys'
-          ? 'Physics Laboratory'
-          : data.lab_id === 'comp'
-            ? 'Computer Laboratory'
-            : `${data.lab_id.toUpperCase()} Lab`
+    let labName = data.lab_id
+    try {
+      const labResult = await getPgPool().query(
+        'SELECT name FROM public.labs WHERE id = $1',
+        [data.lab_id]
+      )
+      labName = labResult.rows[0]?.name || data.lab_id
+    } catch (error) {
+      console.error(`Failed to resolve facility name for incident ${recordId}:`, error)
+    }
 
     const notifsToInsert: LabNotificationRecord[] = [
       {

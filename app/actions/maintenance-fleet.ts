@@ -87,9 +87,6 @@ export async function getFleetRoutineProgress(planId: string) {
     targetMachines = sortWorkstationLabels(plan.affected_machines)
   } else if (availableLabels.length > 0) {
     targetMachines = availableLabels
-  } else {
-    // Fallback if no workstations exist in database
-    targetMachines = Array.from({ length: 34 }, (_, i) => `PC-${String(i + 1).padStart(2, '0')}`)
   }
 
   // 4. Parse fleet_progress

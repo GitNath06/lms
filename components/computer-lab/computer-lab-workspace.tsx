@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   Maximize2,
   RotateCcw,
+  HelpCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -97,7 +98,7 @@ export type WorkspaceMode = 'live' | 'baseline'
 
 const defaultBoardData: WorkstationBoardData = {
   lab_id: 'comp',
-  lab_name: 'Computer Lab 01',
+  lab_name: '',
   workstations: [],
   categories: [],
   active_issues: [],
@@ -166,7 +167,7 @@ export function ComputerLabWorkspace({
   const [mobileLabView, setMobileLabView] = useState<'canvas' | 'bench_list'>('bench_list')
 
   // Live Facility Infrastructure State & Calendar Policy
-  const { labs, holidays, classes: infraClasses, subjects: infraSubjects } = useInfrastructureState()
+  const { holidays, classes: infraClasses, subjects: infraSubjects } = useInfrastructureState()
   const { scope: userScope } = useUserScope()
   const {
     routines,
@@ -179,15 +180,14 @@ export function ComputerLabWorkspace({
   } = useRoutineState()
   const calendarSettings = useCalendarSettings()
   const currentLab =
-    labs?.find((l) => l.id === 'comp' || l.type === 'computer_lab') ||
     initialLabFacility || {
       id: 'comp',
-      name: 'Computer Lab 01',
-      code: 'COM-LAB',
-      capacity: 40,
+      name: '',
+      code: '',
+      capacity: 0,
       type: 'computer_lab',
-      status: 'Operational',
-      is_active: true,
+      status: 'Unavailable',
+      is_active: false,
     }
 
   // Derive client authorized classes/subjects from infrastructure bootstrap state if not passed from server
@@ -1619,7 +1619,7 @@ export function ComputerLabWorkspace({
               Floor Plan &amp; Live Cockpit
             </h1>
             <Badge className="bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 border-indigo-500/20 text-[10px] font-bold">
-              {currentLab.name || 'Computer Lab 01'} ({currentLab.code || 'COM-LAB'})
+              {currentLab.name || 'Facility unavailable'} ({currentLab.code || currentLab.id})
             </Badge>
 
             {/* Dynamic Facility Operational Status Badge */}
@@ -1636,7 +1636,7 @@ export function ComputerLabWorkspace({
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-zinc-500/10 border border-zinc-500/25 text-zinc-500 dark:text-slate-400 shadow-2xs">
                 <ShieldAlert className="h-3 w-3" />
-                Facility Inactive
+                {currentLab.status === 'Inactive' ? 'Facility Inactive' : 'Status Unavailable'}
               </span>
             )}
           </div>
@@ -1689,6 +1689,14 @@ export function ComputerLabWorkspace({
               <span>Projector View</span>
             </Button>
           </Link>
+
+          <Link
+            href="/guide?chapter=visual-cockpit"
+            className="hidden sm:inline-flex items-center gap-1 h-9 px-2.5 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-white/10 transition-colors shrink-0"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+            <span>Guide</span>
+          </Link>
         </div>
       </div>
 
@@ -1724,7 +1732,7 @@ export function ComputerLabWorkspace({
               </span>
             </div>
             <span className="text-[10px] font-mono font-bold text-zinc-500 dark:text-slate-400 px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-white/[0.04]">
-              Cap {currentLab.capacity || 40}
+              Cap {currentLab.capacity > 0 ? currentLab.capacity : 'Not set'}
             </span>
           </div>
           <div className="flex items-baseline justify-between mt-1">
@@ -2612,6 +2620,7 @@ export function ComputerLabWorkspace({
         classes={authorizedClasses}
         subjects={authorizedSubjects}
         classSubjects={classSubjects}
+        labName={currentLab.name || 'Facility unavailable'}
       />
 
       {/* Unified Workstation Sidebar Drawer (Roll-Call, Assistance, Issues & Problem Reporting) */}

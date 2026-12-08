@@ -56,14 +56,16 @@ function extractSupabaseAuthSub(request: NextRequest): string | null {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-  // 0. Explicit public PWA and static asset pass-through
+  // 0. Explicit public PWA, static asset, and terminal agent pass-through
   if (
     pathname === '/manifest.webmanifest' ||
     pathname === '/manifest.json' ||
     pathname === '/sw.js' ||
     pathname === '/offline.html' ||
     pathname.startsWith('/icons/') ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    pathname.startsWith('/api/terminal/agent/') ||
+    pathname.startsWith('/api/terminal/handshake')
   ) {
     return NextResponse.next()
   }

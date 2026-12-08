@@ -1,3 +1,5 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import pg from 'pg'
 
 const client = new pg.Client({

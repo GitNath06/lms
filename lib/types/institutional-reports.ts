@@ -101,8 +101,8 @@ export interface WorkstationReliabilityReport {
   operational_count: number
   faulty_count: number
   under_repair_count: number
-  overall_uptime_pct: number
-  overall_mttr_hours: number
+  overall_uptime_pct: number | null
+  overall_mttr_hours: number | null
   fault_categories_breakdown: Record<string, number>
   hotspot_workstations: WorkstationReliabilityRecord[]
   workstations: WorkstationReliabilityRecord[]

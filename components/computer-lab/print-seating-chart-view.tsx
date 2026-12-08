@@ -17,7 +17,7 @@ export default function PrintSeatingChartView({
   data,
   classNameDisplay = 'Class 12 Science (Computer)',
   academicYearDisplay = '2083 BS',
-  labDisplayName = 'Computer Engineering Lab 01',
+  labDisplayName = 'Laboratory',
 }: PrintSeatingChartViewProps) {
   // Group workstations by row_label (e.g. "Row A", "Row B", "Row C", "Row D", "Teacher")
   const { rowGroups, unassignedStudents } = useMemo(() => {

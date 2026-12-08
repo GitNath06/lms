@@ -34,7 +34,6 @@ import {
   cleanSubjectTitle,
   isDateWithinHoliday,
   getOccupiedLabsInSlot,
-  CANONICAL_PERIOD_SLOTS,
 } from '@/lib/master-data'
 import SessionActionModal, { ModalMode } from '@/components/schedules/session-action-modal'
 import { useLiveSchedule } from '@/hooks/use-live-schedule'
@@ -76,7 +75,7 @@ export default function AdvancedCalendar({
   } = useCalendarSettings(initialCalendarSettings)
 
   const { holidays, labs, periods, subjects } = useInfrastructureState()
-  const activeSlots = periods && periods.length > 0 ? periods : CANONICAL_PERIOD_SLOTS
+  const activeSlots = periods
 
   // Calculate Base Date according to week offset
   const baseDate = useMemo(() => {
@@ -192,6 +191,12 @@ export default function AdvancedCalendar({
   }
 
   const handleQuickAdd = (dayKey: DayKey, slotId: string) => {
+    if (activeSlots.length === 0) {
+      setToastMessage('Configure timetable periods in Admin before adding schedule slots.')
+      setTimeout(() => setToastMessage(null), 3000)
+      return
+    }
+
     if (isDayOff(dayKey)) {
       setToastMessage('Scheduling is locked on weekend recess days.')
       setTimeout(() => setToastMessage(null), 3000)
@@ -207,21 +212,29 @@ export default function AdvancedCalendar({
     }
 
     const slot = activeSlots.find((t) => t.id === slotId)
-    const timeSlot = slot?.label || '10:10 - 11:00'
+    const timeSlot = slot?.label || ''
     const dayObj = orderedDays.find((d) => d.id === dayKey)
     const dayLabel = (dayObj?.label as any) || 'Monday'
     const isTeacherRole = currentUser?.role === 'teacher'
 
     const occupiedLabs = getOccupiedLabsInSlot(filteredRoutine, dayKey, slotId)
     // Select first unoccupied active lab from infrastructure facilities
-    const activeLabs = labs.filter((l) => l.is_active !== false)
-    const availableLab = activeLabs.find((l) => !occupiedLabs.has(l.id as any)) || activeLabs[0] || {
-      id: 'comp',
-      name: 'Computer Lab',
+    const activeLabs = labs.filter((lab) => lab.status === 'Operational')
+    const availableLab = activeLabs.find((lab) => !occupiedLabs.has(lab.id as any)) || activeLabs[0]
+    if (!availableLab) {
+      setToastMessage('No operational facilities are configured for booking.')
+      setTimeout(() => setToastMessage(null), 3000)
+      return
     }
 
-    // Match real curriculum subject for this lab or fallback to first active subject
-    const matchingSubject = subjects.find((s) => s.labId === availableLab.id) || subjects[0]
+    const matchingSubject = subjects.find((subject) => subject.labId === availableLab.id)
+    const category = availableLab.type.replace(/_lab$/, '').replace(/_/g, ' ')
+    const labColors: Record<string, string> = {
+      computer_lab: 'bg-indigo-500',
+      physics_lab: 'bg-cyan-500',
+      chemistry_lab: 'bg-rose-500',
+      biology_lab: 'bg-emerald-500',
+    }
 
     const adhocSession: MasterRoutineItem = {
       id: `adhoc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -241,9 +254,9 @@ export default function AdvancedCalendar({
       isAdHoc: true,
       lab: availableLab.name as any,
       labKey: availableLab.id as any,
-      defaultStudents: 38,
-      category: availableLab.id === 'comp' ? 'Computer' : availableLab.id === 'phys' ? 'Physics' : availableLab.id === 'chem' ? 'Chemistry' : 'Biology',
-      dotColor: availableLab.id === 'comp' ? 'bg-indigo-500' : availableLab.id === 'phys' ? 'bg-cyan-500' : availableLab.id === 'chem' ? 'bg-rose-500' : 'bg-emerald-500',
+      defaultStudents: availableLab.capacity,
+      category,
+      dotColor: labColors[availableLab.type] || 'bg-zinc-500',
       badgeColor: 'bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700',
       accentColor:
         'border-l-indigo-500 bg-indigo-50/90 dark:bg-indigo-950/50 text-zinc-950 dark:text-white border-indigo-200 dark:border-indigo-500/30',
@@ -272,14 +285,7 @@ export default function AdvancedCalendar({
       )
       if (matched?.code) return matched.code
     }
-    if (labCode && labCode !== 'Lab 01') return labCode
-    const k = (labKey || '').toLowerCase().trim()
-    if (k === 'comp') return 'COMP-LAB'
-    if (k === 'phys') return 'LAB-PHYS-01'
-    if (k === 'chem') return 'LAB-CHEM-01'
-    if (k === 'bio') return 'LAB-BIO-01'
-    if (k === 'elec') return 'LAB-ELEC-01'
-    return k ? k.toUpperCase() : 'LAB'
+    return labKey?.trim().toUpperCase() || labCode || 'LAB'
   }
 
   const getLabDisplayName = (labKey?: string, fallbackName?: string): string => {
@@ -293,7 +299,7 @@ export default function AdvancedCalendar({
       )
       if (matched?.name) return matched.name
     }
-    return fallbackName || 'Laboratory'
+    return labKey || (labs.length === 0 ? fallbackName : undefined) || 'Laboratory'
   }
 
   const getCompactLabName = (key?: string) => {
@@ -304,25 +310,23 @@ export default function AdvancedCalendar({
       )
       if (matched?.code) return matched.code
     }
-    const k = key.toLowerCase().trim()
-    if (k === 'comp') return 'COMP'
-    if (k === 'phys') return 'PHY'
-    if (k === 'chem') return 'CHM'
-    if (k === 'bio') return 'BIO'
-    if (k === 'elec') return 'ELC'
-    return k.slice(0, 4).toUpperCase()
+    return key.trim().slice(0, 4).toUpperCase()
   }
 
   // ACCURATE LAB & TEACHER FILTER: Keep full routine on grid and highlight matching sessions
   const isSessionHighlighted = (item: MasterRoutineItem): boolean => {
     // 1. Lab Filter Check (supports primary or secondary multi-lab facility)
     if (labFilter !== 'all') {
-      const matchComp = labFilter === 'comp' && (item.labKey === 'comp' || item.lab.toLowerCase().includes('comp') || (item.isDualLab && (item.secondaryLabKey === 'comp' || (item.secondaryLab || '').toLowerCase().includes('comp'))))
-      const matchPhys = labFilter === 'phys' && (item.labKey === 'phys' || item.lab.toLowerCase().includes('phys') || (item.isDualLab && (item.secondaryLabKey === 'phys' || (item.secondaryLab || '').toLowerCase().includes('phys'))))
-      const matchChem = labFilter === 'chem' && (item.labKey === 'chem' || item.lab.toLowerCase().includes('chem') || (item.isDualLab && (item.secondaryLabKey === 'chem' || (item.secondaryLab || '').toLowerCase().includes('chem'))))
-      const matchBio = labFilter === 'bio' && (item.labKey === 'bio' || item.lab.toLowerCase().includes('bio') || (item.isDualLab && (item.secondaryLabKey === 'bio' || (item.secondaryLab || '').toLowerCase().includes('bio'))))
-      const matchOther = !['comp', 'phys', 'chem', 'bio'].includes(labFilter) && (item.labKey === labFilter || (item.isDualLab && item.secondaryLabKey === labFilter))
-      if (!matchComp && !matchPhys && !matchChem && !matchBio && !matchOther) return false
+      const selectedLab = labs.find((lab) => lab.id === labFilter)
+      const labMatches = (key?: string, name?: string) =>
+        key === labFilter ||
+        Boolean(selectedLab && name?.toLowerCase() === selectedLab.name.toLowerCase())
+      if (
+        !labMatches(item.labKey, item.lab) &&
+        !(item.isDualLab && labMatches(item.secondaryLabKey, item.secondaryLab))
+      ) {
+        return false
+      }
     }
 
     // 2. Subject Teacher Filter Check (Relational ID match + exact name match)

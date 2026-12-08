@@ -38,16 +38,9 @@ export default function ReportIncidentModal({
   defaultLabId = 'chem',
 }: ReportIncidentModalProps) {
   const { logIncident } = useIncidentState()
-  const { faculty, classes, periods } = useInfrastructureState()
+  const { faculty, classes, periods, labs } = useInfrastructureState()
   const { scope, isTeacher } = useUserScope()
   const [categories, setCategories] = useState<any[]>([])
-
-  // Primary focus on Physics, Chemistry, and Computer labs
-  const TARGET_LABS = [
-    { id: 'phys', name: 'Physics Laboratory' },
-    { id: 'chem', name: 'Chemistry Laboratory' },
-    { id: 'comp', name: 'Computer Laboratory' },
-  ]
 
   const availableClasses =
     isTeacher && scope?.assignedClasses && scope.assignedClasses.length > 0
@@ -69,6 +62,12 @@ export default function ReportIncidentModal({
   const [photos, setPhotos] = useState<UploadedPhoto[]>([])
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [formError, setFormError] = useState<string | null>(null)
+
+  React.useEffect(() => {
+    if (labs.length > 0 && !labs.some((lab) => lab.id === labId)) {
+      setLabId(labs[0].id)
+    }
+  }, [labs, labId])
 
   // Fetch canonical issue_categories directly from PostgreSQL
   React.useEffect(() => {
@@ -102,13 +101,17 @@ export default function ReportIncidentModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!incidentTitle.trim() && !circumstances.trim()) return
+    if (!labs.some((lab) => lab.id === labId)) {
+      setFormError('Select a configured facility before reporting this incident.')
+      return
+    }
 
     setIsSubmitting(true)
     setFormError(null)
     try {
       const displayTitle =
         incidentTitle.trim() ||
-        `${incidentType.replace('_', ' ').toUpperCase()} in ${labId.toUpperCase()} Lab (${periodSlot})`
+        `${incidentType.replace('_', ' ').toUpperCase()} in ${labs.find((lab) => lab.id === labId)?.name || labId} (${periodSlot})`
 
       const primaryPhotoUrl = photos.length > 0 ? (photos[0].dataUrl || photos[0].previewUrl) : undefined
 
@@ -116,7 +119,7 @@ export default function ReportIncidentModal({
         lab_id: labId,
         date: getNepalDateStr(),
         session_label: periodSlot,
-        subject_name: `${labId.toUpperCase()} Practical Session`,
+        subject_name: `${labs.find((lab) => lab.id === labId)?.name || labId} Practical Session`,
         subject_teacher_name: teacherName,
         batch_name: batchName,
         title: displayTitle,
@@ -197,11 +200,12 @@ export default function ReportIncidentModal({
                   Target Laboratory <span className="text-rose-500 font-bold">*</span>
                 </label>
                 <Select value={labId} onChange={(e) => setLabId(e.target.value)}>
-                  {TARGET_LABS.map((lab) => (
+                  {labs.map((lab) => (
                     <option key={lab.id} value={lab.id}>
                       {lab.name}
                     </option>
                   ))}
+                  {labs.length === 0 && <option value={labId}>Facility data unavailable</option>}
                 </Select>
               </div>
 

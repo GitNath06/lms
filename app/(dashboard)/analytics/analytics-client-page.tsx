@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Link from 'next/link'
 import {
   BarChart3,
   Users,
@@ -8,7 +9,7 @@ import {
   ShieldCheck,
   Building2,
   Monitor,
-  Sparkles,
+  HelpCircle,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { StudentComplianceTab } from '@/components/analytics/student-compliance-tab'
@@ -38,7 +39,7 @@ export function AnalyticsClientPage({
   const tabs = [
     {
       id: 'compliance' as const,
-      label: 'NEB Board Compliance',
+      label: '75% Attendance Target',
       icon: Users,
     },
     {
@@ -80,9 +81,16 @@ export function AnalyticsClientPage({
             </Badge>
           </div>
           <p className="text-xs text-zinc-500 dark:text-slate-400 mt-1">
-            Database-backed practical compliance, curriculum completion, dual sign-off audits, lab occupancy, and hardware MTTR
+            Database-backed practical attendance targets, curriculum completion, dual sign-off audits, lab occupancy, and hardware MTTR
           </p>
         </div>
+        <Link
+          href="/guide?chapter=visual-analytics"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 transition-colors self-start sm:self-auto shrink-0"
+        >
+          <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+          <span>Guide</span>
+        </Link>
       </div>
 
       {/* Primary Tab Navigation Strip */}

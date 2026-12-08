@@ -1,3 +1,5 @@
+import '../scripts/lib/require-dev-supabase-target.mjs'
+
 import { getPgPool } from '../lib/db.ts'
 
 async function migrate() {

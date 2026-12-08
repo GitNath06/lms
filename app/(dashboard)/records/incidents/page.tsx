@@ -140,14 +140,7 @@ export default function IncidentRecordsPage() {
       created_at: raw.created_at || new Date().toISOString(),
       labs: raw.labs || {
         id: raw.lab_id,
-        name:
-          raw.lab_id === 'chem'
-            ? 'Chemistry Laboratory'
-            : raw.lab_id === 'phys'
-            ? 'Physics Laboratory'
-            : raw.lab_id === 'comp'
-            ? 'Computer Engineering Lab 01'
-            : `${String(raw.lab_id).toUpperCase()} Lab`,
+        name: labs.find((lab) => lab.id === raw.lab_id)?.name || String(raw.lab_id),
         type: `${raw.lab_id}_lab`,
       },
       time_to_resolve_label:

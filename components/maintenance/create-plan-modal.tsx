@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { saveMaintenancePlan, MaintenancePlanRecord } from '@/app/actions/maintenance'
 import { getMaintenanceRoutineTemplates } from '@/app/actions/maintenance-templates'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import type { MaintenanceRoutineTemplateRow } from '@/types/database'
 
 interface CreatePlanModalProps {
@@ -45,7 +46,8 @@ export default function CreatePlanModal({
   onSuccess,
   initialPlan,
 }: CreatePlanModalProps) {
-  const [labId, setLabId] = useState(initialPlan?.lab_id || 'comp')
+  const { labs } = useInfrastructureState()
+  const [labId, setLabId] = useState(initialPlan?.lab_id || '')
   const [title, setTitle] = useState(initialPlan?.title || '')
   const [category, setCategory] = useState(initialPlan?.category || 'Hardware Care')
   const [intervalDays, setIntervalDays] = useState(initialPlan?.interval_days || 90)
@@ -67,6 +69,12 @@ export default function CreatePlanModal({
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [availableTemplates, setAvailableTemplates] = useState<MaintenanceRoutineTemplateRow[]>([])
+
+  React.useEffect(() => {
+    if (!initialPlan && labs.length > 0 && !labs.some((lab) => lab.id === labId)) {
+      setLabId(labs[0].id)
+    }
+  }, [initialPlan, labs, labId])
 
   React.useEffect(() => {
     async function load() {
@@ -116,6 +124,10 @@ export default function CreatePlanModal({
     }
     if (checklist.length === 0) {
       setErrorMsg('Please include at least one checklist item.')
+      return
+    }
+    if (!labs.some((lab) => lab.id === labId)) {
+      setErrorMsg('Select a configured facility before saving this maintenance plan.')
       return
     }
 
@@ -225,11 +237,10 @@ export default function CreatePlanModal({
                 onChange={(e) => setLabId(e.target.value)}
                 className="h-9 text-xs"
               >
-                <option value="comp">Computer Engineering Lab 01</option>
-                <option value="phys">Physics Laboratory</option>
-                <option value="chem">Chemistry Laboratory</option>
-                <option value="bio">Biology Laboratory</option>
-                <option value="elec">Electronics Laboratory</option>
+                {labs.map((lab) => (
+                  <option key={lab.id} value={lab.id}>{lab.name}</option>
+                ))}
+                {labs.length === 0 && <option value="" disabled>No facilities configured</option>}
               </Select>
             </div>
 

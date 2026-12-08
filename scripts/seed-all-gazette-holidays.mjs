@@ -1,3 +1,5 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import pg from 'pg';
 import * as fs from 'fs';
 import * as path from 'path';

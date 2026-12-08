@@ -48,10 +48,10 @@ import { getCachedData, setCachedData, fetchWithClientCache } from '@/lib/cache/
 
 const defaultTriageData: DiagnosticsTriageData = {
   lab_id: 'comp',
-  lab_name: 'Computer Lab',
+  lab_name: 'Facility unavailable',
   metrics: {
-    total: 34,
-    operational: 34,
+    total: 0,
+    operational: 0,
     flagged: 0,
     under_repair: 0,
     open_count: 0,

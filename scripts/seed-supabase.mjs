@@ -1,6 +1,13 @@
+import './lib/require-dev-supabase-target.mjs'
+
 import { createClient } from '@supabase/supabase-js'
 import * as fs from 'fs'
 import * as path from 'path'
+
+if (!process.argv.includes('--allow-institution-seed')) {
+  console.error('Refusing to seed default institution data. Pass --allow-institution-seed only when this data is explicitly intended.')
+  process.exit(1)
+}
 
 // Parse .env
 function loadEnv() {
@@ -41,9 +48,9 @@ console.log('📡 Connecting to Supabase project at:', supabaseUrl)
 const supabase = createClient(supabaseUrl, supabaseKey)
 
 const DEFAULT_LABS = [
-  { id: 'comp', name: 'Computer Engineering Lab 01', code: 'LAB-COMP-01', type: 'computer_lab', capacity: 40 },
-  { id: 'phys', name: 'Physics Laboratory', code: 'LAB-PHYS-01', type: 'physics_lab', capacity: 38 },
-  { id: 'chem', name: 'Chemistry Laboratory', code: 'LAB-CHEM-01', type: 'chemistry_lab', capacity: 40 },
+  { id: 'comp', name: 'Computer Lab', code: 'COMP', type: 'computer_lab', capacity: 48 },
+  { id: 'phys', name: 'Physics Lab', code: 'PHYS', type: 'physics_lab', capacity: 38 },
+  { id: 'chem', name: 'Chemistry Lab', code: 'CHEM', type: 'chemistry_lab', capacity: 40 },
 ]
 
 const DEFAULT_CALENDAR_SETTINGS = {
@@ -77,11 +84,13 @@ async function runSeed() {
   // 1. Seed Labs
   console.log('\n--- 2. Seeding Labs ---')
   for (const lab of DEFAULT_LABS) {
-    const { error } = await supabase.from('labs').upsert(lab, { onConflict: 'id' })
+    const { error } = await supabase
+      .from('labs')
+      .upsert(lab, { onConflict: 'id', ignoreDuplicates: true })
     if (error) {
       console.warn(`⚠️ Warning seeding lab ${lab.id}:`, error.message)
     } else {
-      console.log(`✓ Lab seeded: ${lab.name} (${lab.id})`)
+      console.log(`✓ Facility ensured: ${lab.id}`)
     }
   }
 

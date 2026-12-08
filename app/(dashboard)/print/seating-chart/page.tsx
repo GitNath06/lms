@@ -5,6 +5,7 @@ import { getAuthorizedClasses } from '@/app/actions/seat-plans'
 import { getAcademicYears } from '@/app/actions/academic-years'
 import PrintSeatingChartView from '@/components/computer-lab/print-seating-chart-view'
 import type { CohortSeatPlanData } from '@/lib/types/seat-plans'
+import { getLabFacilitiesAction } from '@/app/actions/labs'
 
 export const metadata: Metadata = {
   title: 'Official Laboratory Seating Wall Chart | Print Sheet',
@@ -25,15 +26,19 @@ export default async function PrintSeatingChartPage({ searchParams }: PrintSeati
   const classId = params.class_id || '12eng'
   const yearId = params.academic_year_id || '2083'
 
-  const [planRes, classesRes, yearsRes] = await Promise.all([
+  const [planRes, classesRes, yearsRes, facilitiesRes] = await Promise.all([
     getLabSeatPlan({ labId, classId, academicYearId: yearId }),
     getAuthorizedClasses(),
     getAcademicYears(),
+    getLabFacilitiesAction(),
   ])
+  const labName = facilitiesRes.success
+    ? facilitiesRes.data.find((lab) => lab.id === labId)?.name
+    : undefined
 
   const planData: CohortSeatPlanData = planRes.success && planRes.data ? planRes.data : {
     lab_id: labId,
-    lab_name: 'Computer Engineering Lab 01',
+    lab_name: labName || 'Facility unavailable',
     academic_year_id: yearId,
     academic_year_name: '2083 BS',
     class_id: classId,
@@ -58,7 +63,7 @@ export default async function PrintSeatingChartPage({ searchParams }: PrintSeati
       data={planData}
       classNameDisplay={currentClass}
       academicYearDisplay={currentYear}
-      labDisplayName="Computer Engineering Lab 01"
+      labDisplayName={planData.lab_name}
     />
   )
 }

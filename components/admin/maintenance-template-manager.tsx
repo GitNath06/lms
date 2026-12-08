@@ -31,6 +31,7 @@ import {
   deleteMaintenanceRoutineTemplate,
 } from '@/app/actions/maintenance-templates'
 import { saveMaintenancePlan } from '@/app/actions/maintenance'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import type { MaintenanceRoutineTemplateRow } from '@/types/database'
 import type { MaintenanceRoutineTemplateInput } from '@/lib/types/maintenance-templates'
 
@@ -38,15 +39,6 @@ interface MaintenanceTemplateManagerProps {
   isEditModeUnlocked: boolean
   triggerToast: (msg: string) => void
   onRoutineDeployed?: () => void
-}
-
-const LAB_LABELS: Record<string, string> = {
-  comp: 'Computer Lab 01',
-  phys: 'Physics Laboratory',
-  chem: 'Chemistry Laboratory',
-  bio: 'Biology Laboratory',
-  elec: 'Electronics Laboratory',
-  all: 'All Facilities',
 }
 
 const CADENCE_OPTIONS = [
@@ -63,6 +55,7 @@ export function MaintenanceTemplateManager({
   triggerToast,
   onRoutineDeployed,
 }: MaintenanceTemplateManagerProps) {
+  const { labs } = useInfrastructureState()
   const [templates, setTemplates] = useState<MaintenanceRoutineTemplateRow[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
@@ -314,11 +307,9 @@ export function MaintenanceTemplateManager({
               className="h-8.5 text-xs bg-white dark:bg-zinc-900 font-medium"
             >
               <option value="all">All Facility Types</option>
-              <option value="comp">Computer Lab 01</option>
-              <option value="phys">Physics Laboratory</option>
-              <option value="chem">Chemistry Laboratory</option>
-              <option value="bio">Biology Laboratory</option>
-              <option value="elec">Electronics Laboratory</option>
+              {labs.map((lab) => (
+                <option key={lab.id} value={lab.id}>{lab.name}</option>
+              ))}
             </Select>
           </div>
         </div>
@@ -368,7 +359,9 @@ export function MaintenanceTemplateManager({
                         </span>
                       </td>
                       <td className="py-3 px-4 text-zinc-700 dark:text-slate-300 font-medium">
-                        {LAB_LABELS[t.lab_id] || t.lab_id.toUpperCase()}
+                        {t.lab_id === 'all'
+                          ? 'All Facilities'
+                          : labs.find((lab) => lab.id === t.lab_id)?.name || t.lab_id.toUpperCase()}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5">
@@ -506,11 +499,9 @@ export function MaintenanceTemplateManager({
                     onChange={(e) => setFormLabId(e.target.value)}
                     className="h-9 text-xs"
                   >
-                    <option value="comp">Computer Lab 01</option>
-                    <option value="phys">Physics Laboratory</option>
-                    <option value="chem">Chemistry Laboratory</option>
-                    <option value="bio">Biology Laboratory</option>
-                    <option value="elec">Electronics Laboratory</option>
+                    {labs.map((lab) => (
+                      <option key={lab.id} value={lab.id}>{lab.name}</option>
+                    ))}
                     <option value="all">All Facilities</option>
                   </Select>
                 </div>

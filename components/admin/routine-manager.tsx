@@ -182,6 +182,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
   const [selectedDay, setSelectedDay] = useState<string>('all')
   const [selectedLab, setSelectedLab] = useState<string>('all')
   const [selectedClass, setSelectedClass] = useState<string>('all')
+  const [selectedTeacher, setSelectedTeacher] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
 
   // Collapsed state for Day / Lab accordions
@@ -196,15 +197,15 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
 
   // Form States for Add / Edit
   const [formDayKey, setFormDayKey] = useState<DayKey>('sun')
-  const [formSlotId, setFormSlotId] = useState<string>('t1')
+  const [formSlotId, setFormSlotId] = useState<string>('')
   const [formSpan, setFormSpan] = useState<number>(1)
-  const [formLabKey, setFormLabKey] = useState<MasterRoutineItem['labKey']>('comp')
+  const [formLabKey, setFormLabKey] = useState<MasterRoutineItem['labKey']>('')
   const [formGrade, setFormGrade] = useState<string>('12C')
   const [formSubjectCode, setFormSubjectCode] = useState<string>('')
   const [formSubjectTitle, setFormSubjectTitle] = useState<string>('')
   const [formTeacher, setFormTeacher] = useState<string>('')
   const [formClassSubjectId, setFormClassSubjectId] = useState<string | null>(null)
-  const [formStudents, setFormStudents] = useState<number>(36)
+  const [formStudents, setFormStudents] = useState<number>(0)
   const [formError, setFormError] = useState<string | null>(null)
 
   // Curriculum subjects dynamically filtered for currently selected formGrade
@@ -219,7 +220,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
           classSubjectId: cs.id,
           code: cs.subject_code || cs.subject_id,
           title: cs.subject_name || cs.subject_code || 'Practical Subject',
-          labId: cs.default_lab_id || 'comp',
+          labId: cs.default_lab_id || '',
           grade: matchedClass.name,
         }))
       }
@@ -228,7 +229,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
       classSubjectId: null,
       code: s.code,
       title: s.name,
-      labId: s.default_lab_id || 'comp',
+      labId: s.default_lab_id || '',
       grade: formGrade,
     }))
   }, [dbClasses, dbClassSubjects, dbSubjects, formGrade])
@@ -263,19 +264,19 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
   // Open Add Modal
   const handleOpenAddModal = (presetDay?: DayKey, presetSlotId?: string, presetLabKey?: any) => {
     setFormDayKey(presetDay || (selectedDay !== 'all' ? (selectedDay as DayKey) : 'sun'))
-    setFormSlotId(presetSlotId || activeSlots[0]?.id || 't1')
+    setFormSlotId(presetSlotId || activeSlots[0]?.id || '')
     setFormSpan(1)
-    if (presetLabKey) setFormLabKey(presetLabKey)
     const initialGrade = dbClasses[0]?.name || ''
     setFormGrade(initialGrade)
     const matchedClass = dbClasses.find((c) => c.name === initialGrade) || dbClasses[0]
     const classSubs = matchedClass ? dbClassSubjects.filter((cs) => cs.class_id === matchedClass.id) : []
     const firstSubj = classSubs[0] || dbSubjects[0]
+    setFormLabKey(presetLabKey || firstSubj?.default_lab_id || '')
     setFormClassSubjectId(firstSubj ? firstSubj.id : null)
     setFormSubjectCode(firstSubj?.subject_code || (firstSubj as any)?.code || '')
     setFormSubjectTitle(firstSubj?.subject_name || (firstSubj as any)?.name || '')
     setFormTeacher(dbTeachers[0]?.full_name || '')
-    setFormStudents(dbClasses[0]?.capacity || 30)
+    setFormStudents(dbClasses[0]?.capacity || 0)
     setFormError(null)
     setIsAddModalOpen(true)
   }
@@ -292,7 +293,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
     setFormSubjectTitle(session.subjectTitle)
     setFormClassSubjectId(session.classSubjectId || null)
     setFormTeacher(session.teacher)
-    setFormStudents(session.defaultStudents || 36)
+    setFormStudents(session.defaultStudents || 0)
     setFormError(null)
   }
 
@@ -317,6 +318,10 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
   // Save Add or Edit
   const handleSaveSession = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (activeSlots.length === 0) {
+      setFormError('Configure timetable periods in Admin before adding schedule slots.')
+      return
+    }
     setFormError(null)
 
     if (!formSubjectCode.trim() || !formSubjectTitle.trim()) {
@@ -333,30 +338,36 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
     const computedTimeSlot = computeCombinedTimeRange(formSlotId, formSpan, activeSlots)
 
     const labObj = dbLabs.find((l) => l.id === formLabKey)
-    const labName = labObj?.name || 'Laboratory'
+    if (!labObj) {
+      setFormError('Select a configured laboratory facility.')
+      return
+    }
+    const labName = labObj.name
 
     // Determine category and styling colors
-    let category: MasterRoutineItem['category'] = 'Computer'
+    let category: MasterRoutineItem['category'] = 'General'
     let dotColor = '#10b981'
     let accentColor = 'border-emerald-500/30'
     let badgeColor = 'bg-emerald-50 text-emerald-700'
 
-    if (formLabKey === 'phys') {
+    if (labObj.type === 'computer_lab') {
+      category = 'Computer'
+    } else if (labObj.type === 'physics_lab') {
       category = 'Physics'
       dotColor = '#6366f1'
       accentColor = 'border-indigo-500/30'
       badgeColor = 'bg-indigo-50 text-indigo-700'
-    } else if (formLabKey === 'chem') {
+    } else if (labObj.type === 'chemistry_lab') {
       category = 'Chemistry'
       dotColor = '#f59e0b'
       accentColor = 'border-amber-500/30'
       badgeColor = 'bg-amber-50 text-amber-700'
-    } else if (formLabKey === 'bio') {
+    } else if (labObj.type === 'biology_lab') {
       category = 'Biology'
       dotColor = '#06b6d4'
       accentColor = 'border-cyan-500/30'
       badgeColor = 'bg-cyan-50 text-cyan-700'
-    } else if (formLabKey === 'elec') {
+    } else if (labObj.type === 'electronics_lab') {
       category = 'Electronics'
       dotColor = '#8b5cf6'
       accentColor = 'border-purple-500/30'
@@ -472,6 +483,10 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
       if (selectedDay !== 'all' && r.dayKey !== selectedDay) return false
       if (selectedLab !== 'all' && r.labKey !== selectedLab) return false
       if (selectedClass !== 'all' && r.grade !== selectedClass) return false
+      if (selectedTeacher !== 'all') {
+        const tMatch = r.teacher.toLowerCase().includes(selectedTeacher.toLowerCase())
+        if (!tMatch) return false
+      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
@@ -484,7 +499,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
 
       return true
     })
-  }, [routines, selectedDay, selectedLab, selectedClass, searchQuery])
+  }, [routines, selectedDay, selectedLab, selectedClass, selectedTeacher, searchQuery])
 
   // Institutional KPI Metrics
   const stats = useMemo(() => {
@@ -1623,10 +1638,14 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
                     Laboratory Facility
                   </label>
                   <select
+                    required
                     value={formLabKey}
                     onChange={(e) => setFormLabKey(e.target.value as any)}
                     className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900 text-xs font-mono font-medium text-zinc-900 dark:text-zinc-100"
                   >
+                    <option value="" disabled>
+                      Select a configured laboratory
+                    </option>
                     {dbLabs.map((l) => (
                       <option key={l.id} value={l.id}>
                         {l.name}
@@ -1732,7 +1751,7 @@ export default function RoutineManager({ isEditModeUnlocked }: RoutineManagerPro
                     min={1}
                     max={60}
                     value={formStudents}
-                    onChange={(e) => setFormStudents(parseInt(e.target.value, 10) || 36)}
+                    onChange={(e) => setFormStudents(e.target.value ? parseInt(e.target.value, 10) : 0)}
                     className="h-9 text-xs font-mono bg-zinc-50/50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800"
                   />
                 </div>

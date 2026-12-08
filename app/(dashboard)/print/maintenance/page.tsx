@@ -12,13 +12,15 @@ export const metadata: Metadata = {
 interface PrintMaintenancePageProps {
   searchParams: Promise<{
     lab_id?: string
+    from?: string
+    to?: string
   }>
 }
 
 export default async function PrintMaintenancePage({ searchParams }: PrintMaintenancePageProps) {
   const params = await searchParams
   const labId = params.lab_id || 'all'
-  const data = await getMaintenanceOverview(labId)
+  const data = await getMaintenanceOverview(labId, params.from, params.to)
 
-  return <PrintMaintenanceView data={data} labId={labId} />
+  return <PrintMaintenanceView data={data} labId={labId} fromDate={params.from} toDate={params.to} />
 }

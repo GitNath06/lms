@@ -592,4 +592,3 @@
 * **Layer 4: PostgreSQL & Audit Invariant**:
   * Email changed only when both OTPs verified simultaneously, preventing account hijacking.
   * Audit ledger records: `action = 'dual_otp_email_change'`.
-

@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { NepaliDatePicker } from '@/components/ui/nepali-date-picker'
 import { useIncidentState, LabIncidentRecord } from '@/hooks/use-incident-state'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import IncidentDrawer from '@/components/dashboard/incident-drawer'
 import ReportIncidentModal from '@/components/dashboard/report-incident-modal'
 import { getCurrentUserProfile, UserProfile } from '@/app/actions/auth'
@@ -37,6 +38,7 @@ export type UserRoleMode = 'super_admin' | 'lab_incharge' | 'hod' | 'teacher' | 
 
 export default function IncidentsPage() {
     const { incidents, isLoading } = useIncidentState()
+    const { labs } = useInfrastructureState()
 
     // Authenticated Role & User Profile
     const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
@@ -376,10 +378,10 @@ export default function IncidentsPage() {
                     <div className="space-y-1">
                         <span className="text-[10px] text-zinc-400 uppercase font-bold">Target Lab</span>
                         <Select value={labFilter} onChange={(e) => setLabFilter(e.target.value)} className="h-8 text-xs bg-zinc-50 dark:bg-zinc-950">
-                            <option value="all">All Labs (Phys, Chem, Comp)</option>
-                            <option value="phys">Physics Laboratory</option>
-                            <option value="chem">Chemistry Laboratory</option>
-                            <option value="comp">Computer Laboratory</option>
+                            <option value="all">All Laboratories</option>
+                            {labs.map((lab) => (
+                                <option key={lab.id} value={lab.id}>{lab.name}</option>
+                            ))}
                         </Select>
                     </div>
 

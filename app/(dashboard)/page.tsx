@@ -45,6 +45,7 @@ import { useLiveSchedule } from '@/hooks/use-live-schedule'
 import { useRoutineState } from '@/hooks/use-routine-state'
 import { useLogsState, PracticalLogRecord } from '@/hooks/use-logs-state'
 import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
+import type { LabFacilityItem } from '@/hooks/use-infrastructure-state'
 import { useUserScope } from '@/hooks/use-user-scope'
 import IncidentRegistryCard from '@/components/dashboard/incident-registry-card'
 import LiveSessionCockpit from '@/components/dashboard/live-session-cockpit'
@@ -204,9 +205,9 @@ export default function DashboardPage() {
     setIsModalOpen(true)
   }
 
-  const handleQuickBook = (labName: string) => {
-    const isComp = labName.includes('Computer')
-    const isPhys = labName.includes('Physics')
+  const handleQuickBook = (lab: LabFacilityItem) => {
+    const isComp = lab.type === 'computer_lab'
+    const isPhys = lab.type === 'physics_lab'
 
     const adhocSession: MasterRoutineItem = {
       id: `quick-book-${Date.now()}`,
@@ -216,13 +217,13 @@ export default function DashboardPage() {
       slotId: activeSlotId || 't2',
       span: 1,
       subjectCode: 'Ad-hoc Practical Session',
-      subjectTitle: `${labName} Session`,
+      subjectTitle: `${lab.name} Session`,
       grade: 'Class 12',
       gradeKey: 'class-12',
       teacher: isTeacher ? (userScope?.teacherProfile?.name || profile?.full_name || 'Subject Teacher') : 'Assigned Subject Teacher',
-      lab: labName as any,
-      labKey: isComp ? 'comp' : isPhys ? 'phys' : 'chem',
-      defaultStudents: 36,
+      lab: lab.name as any,
+      labKey: lab.id,
+      defaultStudents: lab.capacity,
       category: 'General',
       dotColor: isComp ? 'bg-indigo-400' : isPhys ? 'bg-cyan-400' : 'bg-rose-400',
       badgeColor: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700',

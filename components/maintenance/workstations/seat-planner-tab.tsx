@@ -50,7 +50,7 @@ interface SeatPlannerTabProps {
 
 export function SeatPlannerTab({
   labId = 'comp',
-  labName = 'Computer Lab 01',
+  labName = 'Laboratory',
   isPrivileged = false,
   onInspectWorkstation,
 }: SeatPlannerTabProps) {

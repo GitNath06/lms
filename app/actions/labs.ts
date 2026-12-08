@@ -38,6 +38,12 @@ export async function updateLabFacility(
       validatedStatus = validateLabStatus(updates.status)
       isActive = deriveLabIsActive(validatedStatus)
     }
+    if (
+      updates.capacity !== undefined &&
+      (!Number.isInteger(Number(updates.capacity)) || Number(updates.capacity) < 1)
+    ) {
+      return { success: false, error: 'Facility capacity must be a positive whole number.' }
+    }
 
     const pool = getPgPool()
 
@@ -74,48 +80,7 @@ export async function updateLabFacility(
     )
 
     if (res.rowCount === 0) {
-      // If row does not exist, insert it
-      const insertStatus = validatedStatus || 'Operational'
-      const insertIsActive = isActive !== null ? isActive : true
-
-      const insertRes = await pool.query(
-        `
-        INSERT INTO public.labs (id, name, code, capacity, type, status, is_active)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          code = EXCLUDED.code,
-          capacity = EXCLUDED.capacity,
-          type = EXCLUDED.type,
-          status = EXCLUDED.status,
-          is_active = EXCLUDED.is_active
-        RETURNING *;
-        `,
-        [
-          targetLabId,
-          updates.name || 'Laboratory Facility',
-          updates.code ? updates.code.toUpperCase() : targetLabId.toUpperCase(),
-          updates.capacity !== undefined ? Number(updates.capacity) : 40,
-          updates.type || 'computer_lab',
-          insertStatus,
-          insertIsActive,
-        ]
-      )
-
-      await recordAuditEvent({
-        action: 'CREATE',
-        entityType: 'lab',
-        entityId: targetLabId,
-        entityLabel: insertRes.rows[0]?.name || targetLabId,
-        after: insertRes.rows[0],
-        metadata: { operation: 'upsert_lab_facility' },
-      })
-
-      revalidatePath('/admin')
-      revalidatePath('/maintenance')
-      revalidatePath('/schedules')
-      revalidatePath('/')
-      return { success: true, data: insertRes.rows[0] }
+      return { success: false, error: `Laboratory facility "${id}" was not found.` }
     }
 
     // Record UPDATE audit event with structured diff
@@ -157,7 +122,17 @@ export async function createLabFacility(
       }
     }
 
-    const validatedStatus = validateLabStatus(lab.status || 'Operational')
+    const name = lab.name.trim()
+    const code = lab.code.trim().toUpperCase()
+    const type = lab.type.trim()
+    const capacity = Number(lab.capacity)
+    if (!lab.id.trim() || !name || !code || !type) {
+      return { success: false, error: 'Facility ID, name, code, and type are required.' }
+    }
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      return { success: false, error: 'Facility capacity must be a positive whole number.' }
+    }
+    const validatedStatus = validateLabStatus(lab.status)
     const isActive = deriveLabIsActive(validatedStatus)
 
     const pool = getPgPool()
@@ -166,31 +141,28 @@ export async function createLabFacility(
       `
       INSERT INTO public.labs (id, name, code, capacity, type, status, is_active)
       VALUES ($1, $2, $3, $4, $5, $6, $7)
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name,
-        code = EXCLUDED.code,
-        capacity = EXCLUDED.capacity,
-        type = EXCLUDED.type,
-        status = EXCLUDED.status,
-        is_active = EXCLUDED.is_active
+      ON CONFLICT DO NOTHING
       RETURNING *;
       `,
       [
         lab.id,
-        lab.name.trim(),
-        lab.code.trim().toUpperCase(),
-        Number(lab.capacity) || 40,
-        lab.type || 'computer_lab',
+        name,
+        code,
+        capacity,
+        type,
         validatedStatus,
         isActive,
       ]
     )
+    if (!res.rows[0]) {
+      return { success: false, error: 'A facility with this ID or code already exists.' }
+    }
 
     await recordAuditEvent({
       action: 'CREATE',
       entityType: 'lab',
       entityId: lab.id,
-      entityLabel: lab.name.trim(),
+      entityLabel: name,
       after: res.rows[0],
       metadata: { operation: 'create_lab_facility' },
     })
@@ -305,11 +277,11 @@ export async function getLabFacilitiesAction(): Promise<{
       data: res.rows.map((r) => ({
         id: r.id,
         name: r.name,
-        code: r.code || r.id.toUpperCase(),
-        capacity: Number(r.capacity || 40),
-        type: r.type || 'computer_lab',
-        status: r.status || 'Operational',
-        is_active: Boolean(r.is_active),
+        code: r.code || '',
+        capacity: Number(r.capacity ?? 0),
+        type: r.type || '',
+        status: r.status || 'Unknown',
+        is_active: r.is_active == null ? undefined : Boolean(r.is_active),
       })),
     }
   } catch (err: any) {

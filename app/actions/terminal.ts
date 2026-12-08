@@ -133,7 +133,7 @@ export async function getTerminalContext(
     const ws = wsRes.rows[0]
     const workstationId = ws.id
     const labId = ws.lab_id || 'comp'
-    const labName = ws.lab_name || 'Computer Laboratory'
+    const labName = ws.lab_name || labId
     const storedToken = ws.pairing_token || null
     const isPaired = Boolean(storedToken)
 

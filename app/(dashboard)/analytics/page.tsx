@@ -5,7 +5,7 @@ import { AnalyticsClientPage } from './analytics-client-page'
 export const metadata: Metadata = {
   title: 'Institutional Intelligence & Canonical Reports | LabSync LIMS',
   description:
-    'Institutional dashboard covering NEB exam compliance, syllabus completion, faculty practical audits, lab occupancy, and workstation reliability analytics.',
+    'Institutional dashboard covering 75% practical attendance targets, syllabus completion, faculty practical audits, lab occupancy, and workstation reliability analytics.',
 }
 
 export default function AnalyticsPage() {

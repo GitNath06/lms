@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { getServerUserScope } from '@/lib/context/server-user-scope'
-import { DEFAULT_HOLIDAYS, type HolidayItem } from '@/lib/master-data'
+import { type HolidayItem } from '@/lib/master-data'
 
 let cachedHolidays: { data: HolidayItem[]; timestamp: number } | null = null
 
@@ -14,7 +14,7 @@ export async function getAcademicHolidays(): Promise<HolidayItem[]> {
   }
 
   if (!isSupabaseConfigured()) {
-    return DEFAULT_HOLIDAYS
+    return []
   }
 
   try {
@@ -24,11 +24,11 @@ export async function getAcademicHolidays(): Promise<HolidayItem[]> {
       .select('*')
       .order('date_start', { ascending: true })
 
-    if (error || !data || data.length === 0) {
-      return DEFAULT_HOLIDAYS
+    if (error) {
+      throw new Error(`Failed to fetch institutional holidays: ${error.message}`)
     }
 
-    const mapped = data.map((row: any) => ({
+    const mapped = (data || []).map((row: any) => ({
       id: row.id,
       title: row.title,
       name: row.name || row.title,
@@ -43,8 +43,8 @@ export async function getAcademicHolidays(): Promise<HolidayItem[]> {
     cachedHolidays = { data: mapped, timestamp: Date.now() }
     return mapped
   } catch (err) {
-    console.warn('[LMR] Failed to fetch academic holidays from Supabase, using default fallback:', err)
-    return DEFAULT_HOLIDAYS
+    console.error('[LMR] Failed to fetch institutional holidays:', err)
+    throw err
   }
 }
 

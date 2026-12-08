@@ -125,7 +125,7 @@ export const getServerUserScope = cache(async (): Promise<UserScopeContext> => {
                   code,
                   title: row.subjects.name || code,
                   grade: className,
-                  labId: row.default_lab_id || 'comp',
+                  labId: row.default_lab_id || '',
                   labName: 'Laboratory',
                 })
               }

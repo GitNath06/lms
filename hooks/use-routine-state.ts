@@ -21,9 +21,10 @@ import { broadcastSync, subscribeToSync } from '@/lib/sync-bus'
 import { createClient } from '@/lib/supabase/client'
 import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { fetchWithClientCache, invalidateCacheByPrefix, getCachedData, setCachedData } from '@/lib/cache/client-query-cache'
+import { getProjectScopedStorageKey } from '@/lib/project-storage'
 
-const STORAGE_KEY = 'lab_master_routine_2083_v6'
-const ROUTINE_OUTBOX_KEY = 'lab_pending_schedules_outbox_v1'
+const STORAGE_KEY = getProjectScopedStorageKey('lab_master_routine_2083_v6')
+const ROUTINE_OUTBOX_KEY = getProjectScopedStorageKey('lab_pending_schedules_outbox_v1')
 
 export function deduplicateRoutines(items: MasterRoutineItem[]): MasterRoutineItem[] {
   if (!Array.isArray(items)) return []
@@ -697,7 +698,7 @@ export function useRoutineState() {
     let slotList: Array<{ id: string; label: string; name?: string }> = []
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('infrastructure_periods')
+        const saved = localStorage.getItem(getProjectScopedStorageKey('infrastructure_periods'))
         if (saved) {
           const parsed = JSON.parse(saved)
           if (Array.isArray(parsed) && parsed.length > 0) slotList = parsed

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { MaintenanceLogRecord, exportMaintenanceRecordsAction } from '@/app/actions/maintenance'
 import { downloadExportStream } from '@/lib/exports/browser-downloader'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 
 interface MaintenanceLedgerTableProps {
   logs: MaintenanceLogRecord[]
@@ -37,6 +38,7 @@ export default function MaintenanceLedgerTable({
   onSelectLab,
   onSelectLog,
 }: MaintenanceLedgerTableProps) {
+  const { labs } = useInfrastructureState()
   const [searchTerm, setSearchTerm] = useState('')
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
@@ -251,11 +253,7 @@ export default function MaintenanceLedgerTable({
           </span>
           {[
             { id: 'all', label: 'All Facilities' },
-            { id: 'comp', label: 'Computer Lab' },
-            { id: 'phys', label: 'Physics Lab' },
-            { id: 'chem', label: 'Chemistry Lab' },
-            { id: 'bio', label: 'Biology Lab' },
-            { id: 'elec', label: 'Electronics' },
+            ...labs.map((lab) => ({ id: lab.id, label: lab.name })),
           ].map((tab) => (
             <button
               key={tab.id}

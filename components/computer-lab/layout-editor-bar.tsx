@@ -768,7 +768,7 @@ export function LayoutEditorBar({
                   className="w-full h-9 text-xs bg-white dark:bg-[#151E32] border-zinc-300 dark:border-white/10 text-zinc-900 dark:text-white rounded-xl"
                 >
                   <option value="alphanumeric">
-                    Alphanumeric Coordinates (Left: A1..A4, Right: G1..G4; Hardware: PC-01..PC-48)
+                    Alphanumeric Coordinates (Desk positions separate from hardware labels)
                   </option>
                   <option value="side_prefix">
                     Side-Prefixed (Left: L-A1..L-A4, Right: R-G1..R-G4)
@@ -781,7 +781,7 @@ export function LayoutEditorBar({
                   </option>
                 </Select>
                 <p className="text-[10px] text-zinc-500 dark:text-slate-400">
-                  Separates physical hardware (PC-01..PC-48) from desk position IDs (Left: A1..A4, Right: G1..G4), enabling instant PC relocation across lab desks without breaking maintenance history.
+                  Hardware labels are stored independently from desk position IDs, enabling station relocation without breaking maintenance history.
                 </p>
               </div>
 

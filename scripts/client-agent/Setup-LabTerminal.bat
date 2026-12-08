@@ -19,7 +19,13 @@ if %errorLevel% neq 0 (
 )
 
 :: 2. Pre-Configured Parameters (injected dynamically by /admin generator)
-if "%SERVER_URL%"=="" set "SERVER_URL=http://localhost:3000"
+set "SERVER_URL="
+if "%SERVER_URL%"=="" (
+    echo [!] This installer has no configured LabSync server address.
+    echo     Download a fresh installer from the LabSync Admin console.
+    pause
+    exit /b 1
+)
 if "%LAB_ID%"=="" set "LAB_ID=comp"
 if "%PAIRING_TOKEN%"=="" set "PAIRING_TOKEN="
 
@@ -58,13 +64,20 @@ if not exist "%TARGET_DIR%" (
 
 :: 5. Copy or Deploy labsync-agent.ps1
 set "TARGET_SCRIPT=%TARGET_DIR%\labsync-agent.ps1"
+set "DOWNLOAD_SCRIPT=%TARGET_SCRIPT%.download"
 if exist "%~dp0labsync-agent.ps1" (
     echo [+] Deploying labsync-agent.ps1 from installer directory...
     copy /y "%~dp0labsync-agent.ps1" "%TARGET_SCRIPT%" >nul
+    if errorlevel 1 goto :agent_script_failed
 ) else (
     echo [+] Downloading latest labsync-agent.ps1 from %SERVER_URL%...
-    powershell -NoProfile -Command "try { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }; Invoke-WebRequest -Uri '%SERVER_URL%/api/terminal/agent/script' -OutFile '%TARGET_SCRIPT%' -TimeoutSec 10 } catch { Write-Host '[!] Failed to download agent script: ' $_.Exception.Message -ForegroundColor Red }"
+    if exist "%DOWNLOAD_SCRIPT%" del /f /q "%DOWNLOAD_SCRIPT%"
+    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }; Invoke-WebRequest -Uri '%SERVER_URL%/api/terminal/agent/script' -OutFile '%DOWNLOAD_SCRIPT%' -TimeoutSec 10 -ErrorAction Stop; if ((Get-Item -LiteralPath '%DOWNLOAD_SCRIPT%').Length -le 0) { throw 'Downloaded agent script is empty.' } } catch { Write-Host '[!] Failed to download agent script: ' $_.Exception.Message -ForegroundColor Red; exit 1 }"
+    if errorlevel 1 goto :agent_script_failed
+    move /y "%DOWNLOAD_SCRIPT%" "%TARGET_SCRIPT%" >nul
+    if errorlevel 1 goto :agent_script_failed
 )
+if not exist "%TARGET_SCRIPT%" goto :agent_script_failed
 
 :: 6. Write C:\ProgramData\LabSync\config.json
 echo [+] Writing persistent station configuration...
@@ -127,3 +140,11 @@ echo [COMPLETE] Workstation setup finished.
 echo Press any key to close this installer window...
 echo ==========================================================================
 pause >nul
+exit /b 0
+
+:agent_script_failed
+echo.
+echo [!] Agent script is missing or could not be downloaded.
+echo     Setup stopped; no new workstation configuration was written.
+pause
+exit /b 1

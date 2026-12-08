@@ -44,7 +44,7 @@ export function StartAdHocSessionModal({
   onClose,
   onSessionStarted,
   labId = 'comp',
-  labName = 'Computer Lab 01',
+  labName = 'Laboratory',
   classes,
   subjects,
   classSubjects,
@@ -62,10 +62,22 @@ export function StartAdHocSessionModal({
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const initializedForOpenRef = React.useRef(false)
 
-  // Re-synchronize time and date whenever modal opens
+  // Memoize available assignments for selected class
+  const availableAssignments = React.useMemo(() => {
+    return classSubjects.filter((cs) => cs.classId === selectedClassId)
+  }, [classSubjects, selectedClassId])
+
+  // Initialize once per modal opening to prevent background re-renders from resetting form
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) {
+      initializedForOpenRef.current = false
+      return
+    }
+
+    if (!initializedForOpenRef.current) {
+      initializedForOpenRef.current = true
       const now = getEffectiveDate()
       const nowH = String(now.getHours()).padStart(2, '0')
       const nowM = String(now.getMinutes()).padStart(2, '0')
@@ -78,25 +90,27 @@ export function StartAdHocSessionModal({
 
       setSessionDate(getNepalDateStr(now))
 
-      // Set default class if available
-      if (classes.length > 0 && !selectedClassId) {
-        setSelectedClassId(classes[0].id)
+      // Set initial class & subject only once on open
+      const firstClass = classes[0]
+      if (firstClass) {
+        setSelectedClassId(firstClass.id)
+        const firstMatching = classSubjects.filter((cs) => cs.classId === firstClass.id)
+        if (firstMatching.length > 0) {
+          setSelectedClassSubjectId(firstMatching[0].id)
+        }
       }
     }
-  }, [isOpen, classes, selectedClassId])
+  }, [isOpen, classes, classSubjects])
 
-  // Filter available subjects for selected class from classSubjects
-  const availableAssignments = classSubjects.filter(
-    (cs) => cs.classId === selectedClassId
-  )
-
-  useEffect(() => {
-    if (availableAssignments.length > 0) {
-      setSelectedClassSubjectId(availableAssignments[0].id)
+  const handleClassChange = (newClassId: string) => {
+    setSelectedClassId(newClassId)
+    const matching = classSubjects.filter((cs) => cs.classId === newClassId)
+    if (matching.length > 0) {
+      setSelectedClassSubjectId(matching[0].id)
     } else {
       setSelectedClassSubjectId('')
     }
-  }, [selectedClassId, availableAssignments])
+  }
 
   if (!isOpen) return null
 
@@ -178,7 +192,7 @@ export function StartAdHocSessionModal({
             <Select
               required
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
+              onChange={(e) => handleClassChange(e.target.value)}
               className="h-10 text-xs font-medium bg-zinc-50 dark:bg-[#151E32] border-zinc-200 dark:border-white/10 text-zinc-900 dark:text-white rounded-xl"
             >
               {classes.map((c) => (

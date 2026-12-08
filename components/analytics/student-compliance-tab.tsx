@@ -72,7 +72,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
       'Sessions Attended',
       'Absent Count',
       'Attendance Rate (%)',
-      'NEB Exam Eligibility',
+      '75% Attendance Target Status',
     ]
     const rows = filteredRecords.map((r) => [
       r.roll_number,
@@ -82,7 +82,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
       r.sessions_attended,
       r.absent_count,
       `${r.attendance_rate_pct}%`,
-      r.is_eligible ? 'Eligible' : 'Barred (Below 75%)',
+      r.is_eligible ? 'On Target (>= 75%)' : 'Below 75% Target',
     ])
 
     const csvContent = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n')
@@ -90,7 +90,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.setAttribute('download', `NEB_Compliance_${report.class_name}_${report.academic_year_name}.csv`)
+    link.setAttribute('download', `Attendance_Target_${report.class_name}_${report.academic_year_name}.csv`)
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -103,7 +103,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
     try {
       const streamUrl = `/api/export/neb-compliance?academic_year_id=${encodeURIComponent(selectedYearId)}&class_id=${encodeURIComponent(selectedClassId)}`
       await downloadExportStream(streamUrl, {
-        filename: `NEB_Compliance_${report.class_name}_${report.academic_year_name}.xlsx`,
+        filename: `Attendance_Target_${report.class_name}_${report.academic_year_name}.xlsx`,
         fallbackAction: () =>
           exportStudentBoardComplianceAction({
             academicYearId: selectedYearId,
@@ -172,7 +172,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
                   : 'text-zinc-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-400'
               }`}
             >
-              Eligible ({report?.eligible_students || 0})
+              On Target ({report?.eligible_students || 0})
             </button>
             <button
               type="button"
@@ -183,7 +183,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
                   : 'text-zinc-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-400'
               }`}
             >
-              Barred ({report?.barred_students || 0})
+              Below 75% ({report?.barred_students || 0})
             </button>
           </div>
         </div>
@@ -241,7 +241,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
         </div>
 
         <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#101726] p-3 flex flex-col justify-between shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Board Exam Eligible</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Meets 75% Target</span>
           <div className="flex items-center justify-between mt-1">
             <span className="font-heading text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
               {report?.eligible_students || 0}
@@ -253,7 +253,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
         </div>
 
         <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-white dark:bg-[#101726] p-3 flex flex-col justify-between shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Barred (Attendance Shortage)</span>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Below 75% Target</span>
           <div className="flex items-center justify-between mt-1">
             <span className="font-heading text-xl sm:text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">
               {report?.barred_students || 0}
@@ -277,7 +277,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 text-zinc-500 dark:text-slate-400 gap-2">
             <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
-            <span className="text-xs">Computing board compliance metrics...</span>
+            <span className="text-xs">Computing 75% attendance target metrics...</span>
           </div>
         ) : filteredRecords.length === 0 ? (
           <div className="text-center py-12 text-zinc-500 dark:text-slate-400 text-xs">
@@ -295,7 +295,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
                   <th className="py-2.5 px-3 text-center w-24">Attended</th>
                   <th className="py-2.5 px-3 text-center w-24">Absent</th>
                   <th className="py-2.5 px-3 text-center w-28">Rate (%)</th>
-                  <th className="py-2.5 px-3 text-right w-36">NEB Status</th>
+                  <th className="py-2.5 px-3 text-right w-36">Target Standing</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 dark:divide-white/[0.05]">
@@ -340,7 +340,7 @@ export function StudentComplianceTab({ classes, academicYears }: StudentComplian
                             : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20'
                         }`}
                       >
-                        {r.is_eligible ? 'Eligible' : 'Barred (<75%)'}
+                        {r.is_eligible ? 'On Target' : 'Below 75%'}
                       </Badge>
                     </td>
                   </tr>

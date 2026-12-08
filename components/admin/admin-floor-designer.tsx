@@ -18,6 +18,7 @@ import { Select } from '@/components/ui/select'
 import { WorkstationFloorPlan } from '@/components/maintenance/workstations/workstation-floor-plan'
 import { getWorkstationBoardData } from '@/app/actions/workstations'
 import { getLabFloorElements } from '@/app/actions/floor-elements'
+import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import type { WorkstationBoardData, WorkstationWithIssues } from '@/types/workstations'
 import type { LabFloorElementRow } from '@/types/database'
 
@@ -25,14 +26,11 @@ interface AdminFloorDesignerProps {
   isEditModeUnlocked: boolean
 }
 
-const LAB_OPTIONS = [
-  { id: 'comp', name: 'Computer Lab 01' },
-]
-
 export default function AdminFloorDesigner({
   isEditModeUnlocked,
 }: AdminFloorDesignerProps) {
   const [selectedLabId, setSelectedLabId] = useState<string>('comp')
+  const { labs } = useInfrastructureState()
   const [boardData, setBoardData] = useState<WorkstationBoardData | null>(null)
   const [floorElements, setFloorElements] = useState<LabFloorElementRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -61,6 +59,12 @@ export default function AdminFloorDesigner({
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  useEffect(() => {
+    if (labs.length > 0 && !labs.some((lab) => lab.id === selectedLabId)) {
+      setSelectedLabId(labs[0].id)
+    }
+  }, [labs, selectedLabId])
 
   return (
     <div className="space-y-4 font-sans text-zinc-900 dark:text-zinc-100">
@@ -91,11 +95,12 @@ export default function AdminFloorDesigner({
             onChange={(e) => setSelectedLabId(e.target.value)}
             className="h-8.5 text-xs bg-zinc-50 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 rounded-xl"
           >
-            {LAB_OPTIONS.map((lab) => (
+            {labs.map((lab) => (
               <option key={lab.id} value={lab.id}>
                 {lab.name}
               </option>
             ))}
+            {labs.length === 0 && <option value="comp">Facility data unavailable</option>}
           </Select>
 
           <Button

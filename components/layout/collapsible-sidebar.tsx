@@ -605,6 +605,21 @@ export default function CollapsibleSidebar({
 
       {/* Footer / Account Sign Out */}
       <div className="p-3 border-t border-border-subtle overflow-hidden">
+        <Link
+          href="/guide"
+          title={isCollapsed ? 'User Manual & PDF' : undefined}
+          className={`flex items-center w-full px-3 py-2 text-xs font-medium rounded-xl transition-all ${
+            isCollapsed ? 'justify-center' : ''
+          } ${
+            pathname.startsWith('/guide')
+              ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold'
+              : 'text-zinc-600 dark:text-slate-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-surface-2'
+          }`}
+        >
+          <BookOpen className="h-4 w-4 shrink-0 text-emerald-500" />
+          {!isCollapsed && <span className="ml-3 truncate">User Manual &amp; PDF</span>}
+        </Link>
+
         <form action={signOut}>
           <button
             type="submit"
