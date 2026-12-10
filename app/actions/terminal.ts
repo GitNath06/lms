@@ -359,6 +359,8 @@ export async function getTerminalContext(
       createdAt: row.created_at?.toISOString?.() || row.created_at,
     }))
 
+   const { isPrivileged } = await getAuthContext()
+
     const contextData: TerminalContextData = {
       workstationId,
       stationCode: ws.label,
@@ -370,7 +372,7 @@ export async function getTerminalContext(
       hardwareSpecs: ws.hardware_specs,
       lastSeenAt: ws.last_seen_at?.toISOString?.() || ws.last_seen_at,
       isPaired,
-      pairingToken: storedToken,
+      pairingToken: isPrivileged ? storedToken : null,
       currentStudent,
       activeSession,
       recentIssues,
@@ -738,6 +740,10 @@ export async function getLiveAssistanceRequests(
   error?: string
 }> {
   try {
+    const { scope } = await getAuthContext()
+    if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+      return { success: false, requests: [], error: 'Unauthorized: Approved staff session required.' }
+    }
     // 1. Try Supabase PostgREST client first (HTTPS, resilient against TCP pooler socket drops)
     try {
       const supabase = await createClient()
@@ -829,7 +835,12 @@ export async function getLiveAssistanceRequests(
 export async function acknowledgeAssistanceRequest(
   issueId: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
+  
+    try {
+    const { scope } = await getAuthContext()
+    if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+      return { success: false, error: 'Unauthorized: Approved staff session required.' }
+    }
     const pool = getPgPool()
     await pool.query(
       `UPDATE public.workstation_issues SET status = 'acknowledged', updated_at = NOW() WHERE id = $1`,
@@ -862,9 +873,24 @@ export async function cancelStudentAssistanceRequest(
     if (activeSession.authenticated && activeSession.stationId) {
       workstationId = activeSession.stationId
     } else {
-      const wsRes = await pool.query(`SELECT id FROM public.workstations WHERE LOWER(label) = LOWER($1)`, [stationCode])
-      if (wsRes.rows.length === 0) return { success: false, error: 'Workstation not found.' }
-      workstationId = wsRes.rows[0].id
+      const { scope } = await getAuthContext()
+      const isApprovedStaff = Boolean(
+        scope.userId && !scope.isPending && scope.approvalStatus === 'approved'
+      )
+      if (!isApprovedStaff) {
+        const verification = await verifyTerminalAccess(stationCode)
+        if (!verification.allowed) {
+          return { success: false, error: verification.reason || 'Unauthorized terminal request.' }
+        }
+        workstationId = verification.workstationId
+      } else {
+        const wsRes = await pool.query(
+          `SELECT id FROM public.workstations WHERE LOWER(label) = LOWER($1)`,
+          [stationCode]
+        )
+        if (wsRes.rows.length === 0) return { success: false, error: 'Workstation not found.' }
+        workstationId = wsRes.rows[0].id
+      }
     }
 
     const res = await pool.query(

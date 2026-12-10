@@ -1,4 +1,3 @@
-
 @echo off
 setlocal enabledelayedexpansion
 
@@ -14,12 +13,13 @@ echo.
 net session >nul 2>&1
 if %errorLevel% neq 0 (
     echo [*] Requesting Administrator privileges to provision workstation shortcuts...
-    powershell -Command "Start-Process cmd.exe -ArgumentList '/k \"\"%~f0\"\"' -Verb runAs"
+    powershell -NoProfile -Command "Start-Process cmd.exe -ArgumentList '/k \"\"%~f0\"\"' -Verb runAs"
     exit /b
 )
 
 :: 2. Pre-Configured Parameters (injected dynamically by /admin generator)
 set "SERVER_URL="
+set "EXPECTED_SCRIPT_SHA256="
 if "%SERVER_URL%"=="" (
     echo [!] This installer has no configured LabSync server address.
     echo     Download a fresh installer from the LabSync Admin console.
@@ -47,7 +47,7 @@ if not "!DETECTED_CODE!"=="" (
 
 echo [!] Computer name '%COMPUTERNAME%' does not match standard lab format (e.g. PC-01).
 set /p "USER_INPUT=    Enter Workstation Code (e.g. PC-01 or 1): "
-for /f "tokens=*" %%a in ('powershell -NoProfile -Command "$raw = '!USER_INPUT!'.Trim(); if ($raw -match '^\d+$') { 'PC-{0:D2}' -f [int]$raw } elseif ($raw -match '^[A-Za-z]+[-_]?\d+$') { $raw.ToUpper() } else { $raw }"') do set "RESOLVED_CODE=%%a"
+for /f "tokens=*" %%a in ('powershell -NoProfile -Command "$raw = [string]$env:USER_INPUT; $raw = $raw.Trim(); if ($raw -match '^\d+$') { 'PC-{0:D2}' -f [int]$raw } elseif ($raw -match '^[A-Za-z]+[-_]?\d+$') { $raw.ToUpper() } else { $raw -replace '[^A-Za-z0-9_-]', '' }"') do set "RESOLVED_CODE=%%a"
 
 :code_resolved
 if "!RESOLVED_CODE!"=="" set "RESOLVED_CODE=PC-01"
@@ -62,21 +62,31 @@ if not exist "%TARGET_DIR%" (
     mkdir "%TARGET_DIR%"
 )
 
-:: 5. Copy or Deploy labsync-agent.ps1
+:: 5. Copy or Download & Verify labsync-agent.ps1
 set "TARGET_SCRIPT=%TARGET_DIR%\labsync-agent.ps1"
 set "DOWNLOAD_SCRIPT=%TARGET_SCRIPT%.download"
 if exist "%~dp0labsync-agent.ps1" (
     echo [+] Deploying labsync-agent.ps1 from installer directory...
-    copy /y "%~dp0labsync-agent.ps1" "%TARGET_SCRIPT%" >nul
+    copy /y "%~dp0labsync-agent.ps1" "%DOWNLOAD_SCRIPT%" >nul
     if errorlevel 1 goto :agent_script_failed
 ) else (
     echo [+] Downloading latest labsync-agent.ps1 from %SERVER_URL%...
     if exist "%DOWNLOAD_SCRIPT%" del /f /q "%DOWNLOAD_SCRIPT%"
-    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { [System.Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }; Invoke-WebRequest -Uri '%SERVER_URL%/api/terminal/agent/script' -OutFile '%DOWNLOAD_SCRIPT%' -TimeoutSec 10 -ErrorAction Stop; if ((Get-Item -LiteralPath '%DOWNLOAD_SCRIPT%').Length -le 0) { throw 'Downloaded agent script is empty.' } } catch { Write-Host '[!] Failed to download agent script: ' $_.Exception.Message -ForegroundColor Red; exit 1 }"
-    if errorlevel 1 goto :agent_script_failed
-    move /y "%DOWNLOAD_SCRIPT%" "%TARGET_SCRIPT%" >nul
+    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; try { Invoke-WebRequest -UseBasicParsing -Uri ($env:SERVER_URL + '/api/terminal/agent/script') -OutFile $env:DOWNLOAD_SCRIPT -TimeoutSec 15 -ErrorAction Stop; if ((Get-Item -LiteralPath $env:DOWNLOAD_SCRIPT).Length -le 0) { throw 'Downloaded agent script is empty.' } } catch { Write-Host '[!] Failed to download agent script: ' $_.Exception.Message -ForegroundColor Red; exit 1 }"
     if errorlevel 1 goto :agent_script_failed
 )
+
+if not "%EXPECTED_SCRIPT_SHA256%"=="" (
+    echo [+] Verifying SHA-256 script integrity...
+    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; $actual = (Get-FileHash -LiteralPath $env:DOWNLOAD_SCRIPT -Algorithm SHA256).Hash.ToLowerInvariant(); $expected = $env:EXPECTED_SCRIPT_SHA256.Trim().ToLowerInvariant(); if ($actual -ne $expected) { Write-Host ('[!] SHA-256 mismatch! Expected ' + $expected + ' but got ' + $actual) -ForegroundColor Red; exit 1 }"
+    if errorlevel 1 (
+        if exist "%DOWNLOAD_SCRIPT%" del /f /q "%DOWNLOAD_SCRIPT%"
+        goto :agent_script_failed
+    )
+)
+
+move /y "%DOWNLOAD_SCRIPT%" "%TARGET_SCRIPT%" >nul
+if errorlevel 1 goto :agent_script_failed
 if not exist "%TARGET_SCRIPT%" goto :agent_script_failed
 
 :: 6. Write C:\ProgramData\LabSync\config.json
@@ -132,7 +142,7 @@ echo ==========================================================================
 echo.
 
 :: 8. Execute Agent Immediately
-powershell -ExecutionPolicy Bypass -File "%TARGET_DIR%\labsync-agent.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%TARGET_DIR%\labsync-agent.ps1"
 
 echo.
 echo ==========================================================================
@@ -144,7 +154,7 @@ exit /b 0
 
 :agent_script_failed
 echo.
-echo [!] Agent script is missing or could not be downloaded.
+echo [!] Agent script is missing, tampered with, or could not be downloaded.
 echo     Setup stopped; no new workstation configuration was written.
 pause
 exit /b 1

@@ -13,6 +13,7 @@ import {
   Layers,
   Key,
   X,
+  Trash2,
 } from 'lucide-react'
 import { getInstitutionalPairingKey } from '@/app/actions/workstations'
 
@@ -29,6 +30,7 @@ export function AgentDownloadModal({
   defaultLabId = 'comp',
   labs = [],
 }: AgentDownloadModalProps) {
+  const [mode, setMode] = useState<'install' | 'uninstall'>('install')
   const [serverUrl, setServerUrl] = useState(() =>
     typeof window === 'undefined' ? '' : window.location.origin
   )
@@ -84,18 +86,31 @@ export function AgentDownloadModal({
   const tokenQueryParam = effectiveToken ? `&token=${encodeURIComponent(effectiveToken)}` : ''
   const normalizedServerUrl = serverUrl.trim().replace(/\/+$/, '')
 
-  const downloadUrl = normalizedServerUrl && selectedLab
-    ? `/api/terminal/agent/download?serverUrl=${encodeURIComponent(
-        normalizedServerUrl
-      )}&labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
-    : ''
+  const isUninstall = mode === 'uninstall'
+  const scriptFileName = isUninstall
+    ? 'Uninstall-LabTerminal.bat'
+    : `Setup-LabTerminal-${selectedLabId}.bat`
 
-  const downloadUri = `${normalizedServerUrl}/api/terminal/agent/download?labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+  const downloadUrl =
+    normalizedServerUrl && (isUninstall || selectedLab)
+      ? isUninstall
+        ? `/api/terminal/agent/download?mode=uninstall${tokenQueryParam}`
+        : `/api/terminal/agent/download?serverUrl=${encodeURIComponent(
+            normalizedServerUrl
+          )}&labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+      : ''
+
+  const downloadUri = isUninstall
+    ? `${normalizedServerUrl}/api/terminal/agent/download?mode=uninstall${tokenQueryParam}`
+    : `${normalizedServerUrl}/api/terminal/agent/download?labId=${encodeURIComponent(selectedLabId)}${tokenQueryParam}`
+
   const escapedDownloadUri = downloadUri.replace(/'/g, "''")
-  const escapedLabId = selectedLabId.replace(/'/g, "''")
-  const quickPsCommand = normalizedServerUrl && effectiveToken && selectedLab
-    ? `$ErrorActionPreference = 'Stop'; $installerPath = Join-Path $env:TEMP 'Setup-LabTerminal-${escapedLabId}.bat'; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; try { Invoke-WebRequest -Uri '${escapedDownloadUri}' -OutFile $installerPath -TimeoutSec 60 -ErrorAction Stop; if (-not (Test-Path -LiteralPath $installerPath)) { throw 'Installer download did not create a file.' }; Start-Process -FilePath $installerPath -Verb RunAs } catch { Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; Write-Host ('LabSync installer download failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }`
-    : ''
+  const escapedFileName = scriptFileName.replace(/'/g, "''")
+
+  const quickPsCommand =
+    normalizedServerUrl && effectiveToken && (isUninstall || selectedLab)
+      ? `$ErrorActionPreference = 'Stop'; $installerPath = Join-Path $env:TEMP '${escapedFileName}'; Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; try { Invoke-WebRequest -Uri '${escapedDownloadUri}' -OutFile $installerPath -TimeoutSec 60 -ErrorAction Stop; if (-not (Test-Path -LiteralPath $installerPath)) { throw 'Script download did not create a file.' }; Start-Process -FilePath $installerPath -Verb RunAs } catch { Remove-Item -LiteralPath $installerPath -Force -ErrorAction SilentlyContinue; Write-Host ('LabSync script download failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }`
+      : ''
 
   const handleCopyCommand = async () => {
     try {
@@ -113,15 +128,23 @@ export function AgentDownloadModal({
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <Terminal className="h-5 w-5" />
+            <div
+              className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                isUninstall
+                  ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400'
+                  : 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-400'
+              }`}
+            >
+              {isUninstall ? <Trash2 className="h-5 w-5" /> : <Terminal className="h-5 w-5" />}
             </div>
             <div>
               <h2 className="text-base font-bold font-heading text-zinc-900 dark:text-white">
-                Download Lab Terminal Setup Agent
+                {isUninstall ? 'Uninstall Lab Terminal Agent' : 'Download Lab Terminal Setup Agent'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Generate a self-contained Windows batch installer for physical lab computers
+                {isUninstall
+                  ? 'Stop background agent processes and remove shortcuts & config files'
+                  : 'Generate a self-contained Windows batch installer for physical lab computers'}
               </p>
             </div>
           </div>
@@ -131,6 +154,32 @@ export function AgentDownloadModal({
             className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
           >
             <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 mt-3 rounded-xl bg-zinc-100 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setMode('install')}
+            className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              !isUninstall
+                ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+            }`}
+          >
+            Install Agent
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('uninstall')}
+            className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              isUninstall
+                ? 'bg-white dark:bg-zinc-800 text-rose-600 dark:text-rose-400 shadow-xs'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+            }`}
+          >
+            Uninstall Agent
           </button>
         </div>
 
@@ -152,25 +201,27 @@ export function AgentDownloadModal({
             </p>
           </div>
 
-          {/* Laboratory Selection */}
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 text-indigo-500" />
-              <span>Target Laboratory Room</span>
-            </label>
-            <select
-              value={selectedLabId}
-              onChange={(e) => setSelectedLabId(e.target.value)}
-              className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            >
-              {labs.map((lab) => (
-                <option key={lab.id} value={lab.id}>
-                  {lab.name} ({lab.id})
-                </option>
-              ))}
-              {labs.length === 0 && <option value={selectedLabId}>Facility data unavailable</option>}
-            </select>
-          </div>
+          {/* Laboratory Selection (Install Mode Only) */}
+          {!isUninstall && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-indigo-500" />
+                <span>Target Laboratory Room</span>
+              </label>
+              <select
+                value={selectedLabId}
+                onChange={(e) => setSelectedLabId(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                {labs.map((lab) => (
+                  <option key={lab.id} value={lab.id}>
+                    {lab.name} ({lab.id})
+                  </option>
+                ))}
+                {labs.length === 0 && <option value={selectedLabId}>Facility data unavailable</option>}
+              </select>
+            </div>
+          )}
 
           {/* Institutional Pairing Token Status */}
           <div className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/60">
@@ -182,7 +233,7 @@ export function AgentDownloadModal({
                 </p>
                 <p className="text-[10px] text-zinc-500">
                   {pairingToken
-                    ? 'Cryptographically embedded into installer payload'
+                    ? 'Authenticated download token active'
                     : pairingTokenStatus === 'error'
                       ? 'Token unavailable; PowerShell download is disabled'
                       : 'Verifying permissions...'}
@@ -198,20 +249,28 @@ export function AgentDownloadModal({
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 space-y-2">
             <div className="text-[11px] font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              <span>How It Works (1-Click Deployment)</span>
+              <span>{isUninstall ? 'How Uninstall Works' : 'How It Works (1-Click Deployment)'}</span>
             </div>
-            <ol className="list-decimal list-inside space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed pl-1">
-              <li>Download the batch installer onto a USB flash drive or run the PowerShell 1-liner below.</li>
-              <li>Right-click and select <strong className="text-zinc-900 dark:text-white">&ldquo;Run as administrator&rdquo;</strong> on each PC.</li>
-              <li>The script binds the physical hardware, configures auto-boot, and puts the shortcut on the Desktop.</li>
-            </ol>
+            {isUninstall ? (
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed pl-1">
+                <li>Run the PowerShell 1-liner below or download <strong className="text-zinc-900 dark:text-white">Uninstall-LabTerminal.bat</strong> onto a USB drive.</li>
+                <li>Right-click and select <strong className="text-zinc-900 dark:text-white">&ldquo;Run as administrator&rdquo;</strong> on the workstation.</li>
+                <li>Terminates the background agent, removes Desktop/Startup shortcuts, and deletes local provisioning files.</li>
+              </ol>
+            ) : (
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed pl-1">
+                <li>Download the batch installer onto a USB flash drive or run the PowerShell 1-liner below.</li>
+                <li>Right-click and select <strong className="text-zinc-900 dark:text-white">&ldquo;Run as administrator&rdquo;</strong> on each PC.</li>
+                <li>The script binds the physical hardware, configures auto-boot, and puts the shortcut on the Desktop.</li>
+              </ol>
+            )}
           </div>
 
           {/* Quick PowerShell Command */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 font-mono">
-                Direct PowerShell 1-Liner:
+                {isUninstall ? 'Direct Uninstall PowerShell 1-Liner:' : 'Direct Install PowerShell 1-Liner:'}
               </label>
               <button
                 type="button"
@@ -253,15 +312,19 @@ export function AgentDownloadModal({
           </Button>
           <a
             href={downloadUrl || undefined}
-            download={`Setup-LabTerminal-${selectedLabId}.bat`}
+            download={scriptFileName}
             aria-disabled={!downloadUrl}
             onClick={(event) => {
               if (!downloadUrl) event.preventDefault()
             }}
-            className={`inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl shadow-md transition-all ${downloadUrl ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
+            className={`inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 text-white rounded-xl shadow-md transition-all ${
+              isUninstall
+                ? 'bg-rose-600 hover:bg-rose-500'
+                : 'bg-indigo-600 hover:bg-indigo-500'
+            } ${downloadUrl ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'}`}
           >
             <Download className="h-4 w-4" />
-            <span>Download Lab Agent (.bat)</span>
+            <span>{isUninstall ? 'Download Uninstaller (.bat)' : 'Download Lab Agent (.bat)'}</span>
           </a>
         </div>
       </div>
