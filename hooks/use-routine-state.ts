@@ -283,10 +283,18 @@ export function useRoutineState() {
                 dotColor: isComp ? 'bg-indigo-500' : isPhys ? 'bg-amber-500' : isChem ? 'bg-emerald-500' : 'bg-cyan-500',
                 badgeColor: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700',
                 accentColor: 'border-l-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/20 text-zinc-950 dark:text-zinc-50',
-                status: (s.metadata?.status === 'requested' || (s.metadata as any)?.status === 'skipped')
+                status: (
+                  s.metadata?.status === 'requested' ||
+                  (s.metadata as any)?.status === 'skipped' ||
+                  (s.metadata as any)?.status === 'rejected'
+                )
                   ? (s.metadata as any).status
-                  : (s.status === 'scheduled' ? 'confirmed' : (s.status || s.metadata?.status || 'confirmed')),
-                isSkipped: s.metadata?.is_skipped || s.status === 'skipped' || false,
+                  : (s.status === 'cancelled'
+                      ? (s.metadata?.decline_reason ? 'rejected' : 'skipped')
+                      : (s.status === 'scheduled' ? 'confirmed' : (s.status || s.metadata?.status || 'confirmed'))),
+                isSkipped: (s.metadata as any)?.status === 'rejected'
+                  ? false
+                  : (s.metadata?.is_skipped || s.status === 'skipped' || false),
                 skippedReason: s.metadata?.skipped_reason || undefined,
                 skippedBy: s.metadata?.skipped_by || undefined,
                 requestedBy: s.metadata?.requested_by || undefined,
@@ -374,7 +382,31 @@ export function useRoutineState() {
               schema: 'public',
               table: 'schedules',
             },
-            () => {
+            (payload: any) => {
+              invalidateCacheByPrefix('schedules:')
+              if (payload?.eventType === 'DELETE' && payload?.old?.id) {
+                setRoutines((prev) => prev.filter((r) => r.id !== payload.old.id))
+              } else if (payload?.new?.id) {
+                const row = payload.new
+                const nextStatus =
+                  row.metadata?.status ||
+                  (row.status === 'cancelled'
+                    ? (row.metadata?.decline_reason ? 'rejected' : 'skipped')
+                    : (row.status === 'scheduled' ? 'confirmed' : row.status))
+                setRoutines((prev) =>
+                  prev.map((r) =>
+                    r.id === row.id
+                      ? {
+                          ...r,
+                          status: nextStatus,
+                          isSkipped: nextStatus === 'skipped',
+                          skippedReason: row.metadata?.skipped_reason || undefined,
+                          declineReason: row.metadata?.decline_reason || undefined,
+                        }
+                      : r
+                  )
+                )
+              }
               loadRemoteSchedules()
             }
           )
@@ -922,8 +954,8 @@ export function useRoutineState() {
         r.id === sessionId
           ? {
               ...r,
-              status: 'skipped',
-              isSkipped: true,
+              status: 'rejected',
+              isSkipped: false,
               declineReason: finalReason,
             }
           : r
@@ -932,8 +964,8 @@ export function useRoutineState() {
 
     try {
       const res = await updateScheduleStatus(sessionId, {
-        status: 'skipped',
-        is_skipped: true,
+        status: 'rejected',
+        is_skipped: false,
         decline_reason: finalReason,
       })
       if (res && res.success) {

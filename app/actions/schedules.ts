@@ -10,6 +10,7 @@ import { getServerUserScope } from '@/lib/context/server-user-scope'
 import { computeCombinedTimeRange } from '@/lib/master-data'
 import { parseSlotTimeRange, sortSessionsChronologically } from '@/lib/utils'
 import { getSlotRange, slotRangesOverlap as rangesOverlap } from '@/lib/scheduling/conflict-engine'
+import { sendWebPushToUsers, sendWebPushToRoles } from '@/lib/push/web-push-server'
 
 function cleanMergedSubjectName(name?: string, fallbackPrimary?: string, fallbackSecondary?: string): string {
   if (name) {
@@ -290,7 +291,27 @@ export async function createSchedule(data: {
       }
     }
 
-    if (!resolvedClassSubjectId && targetClassId) {
+    if (userScope.role === 'teacher') {
+      if (!resolvedClassSubjectId) {
+        return {
+          error: 'Booking Rejected: Selected subject could not be verified against your assigned class subjects.',
+        }
+      }
+
+      const { data: ownershipRow } = await supabase
+        .from('class_subjects')
+        .select('id, teacher_id')
+        .eq('id', resolvedClassSubjectId)
+        .maybeSingle()
+
+      if (!ownershipRow || ownershipRow.teacher_id !== userScope.userId) {
+        return {
+          error: 'Booking Rejected: You are not assigned as the subject teacher for this course.',
+        }
+      }
+
+      resolvedTeacherId = userScope.userId
+    } else if (!resolvedClassSubjectId && targetClassId) {
       const { data: fallbackCs } = await supabase
         .from('class_subjects')
         .select('id, academic_year_id')
@@ -301,11 +322,6 @@ export async function createSchedule(data: {
         resolvedClassSubjectId = fallbackCs.id
         if (!resolvedAcademicYearId) resolvedAcademicYearId = fallbackCs.academic_year_id || null
       }
-    }
-
-    // Safety lock: If user is a teacher, ensure teacher_id strictly matches the authenticated teacher ID
-    if (userScope.role === 'teacher') {
-      resolvedTeacherId = userScope.userId
     }
 
     // 3-Way Multi-Period Span Conflict Detection (Room, Teacher, Cohort)
@@ -432,6 +448,8 @@ export async function createSchedule(data: {
       const notifId1 = `notif-slot-req-${Date.now()}-admin`
       const notifId2 = `notif-slot-req-${Date.now()}-incharge`
       const sessId = newSchedule?.id || scheduleId
+      const reqTitle = `Slot Booking Request: ${teacherName}`
+      const reqMessage = `${teacherName} requested a practical session for "${data.subject_name}" (${data.batch_name}) on ${data.day_key.toUpperCase()} Period ${data.slot_id.toUpperCase()}.`
       try {
         const pool = getPgPool()
         const metaJson = JSON.stringify({
@@ -439,24 +457,26 @@ export async function createSchedule(data: {
           slot_id: data.slot_id,
           day_key: data.day_key,
           specific_date: data.specific_date,
+          category: 'booking_request',
           action_url: `/schedules?focusSlotId=${sessId}`
-        });
+        })
         await pool.query(
-          `INSERT INTO public.lab_notifications (id, incident_id, target_role, title, message, severity, is_read, metadata, created_at)
-           VALUES 
-             ($1, NULL, 'super_admin', $2, $3, 'info', false, $4::jsonb, NOW()),
-             ($5, NULL, 'lab_incharge', $6, $7, 'info', false, $4::jsonb, NOW())
+          `INSERT INTO public.lab_notifications
+             (id, incident_id, target_role, target_user_id, category, requires_ack, title, message, severity, is_read, metadata, created_at)
+           VALUES
+             ($1, NULL, 'super_admin', NULL, 'booking_request', true, $2, $3, 'warning', false, $4::jsonb, NOW()),
+             ($5, NULL, 'lab_incharge', NULL, 'booking_request', true, $2, $3, 'warning', false, $4::jsonb, NOW())
            ON CONFLICT (id) DO NOTHING;`,
-          [
-            notifId1,
-            `Slot Booking Request: ${teacherName}`,
-            `${teacherName} has requested a practical session for "${data.subject_name}" (${data.batch_name}) on ${data.day_key.toUpperCase()} Period ${data.slot_id.toUpperCase()}.`,
-            metaJson,
-            notifId2,
-            `Slot Booking Request: ${teacherName}`,
-            `${teacherName} has requested a practical session for "${data.subject_name}" (${data.batch_name}) on ${data.day_key.toUpperCase()} Period ${data.slot_id.toUpperCase()}.`,
-          ]
+          [notifId1, reqTitle, reqMessage, metaJson, notifId2]
         )
+        await sendWebPushToRoles(['super_admin', 'lab_incharge'], {
+          title: reqTitle,
+          body: reqMessage,
+          url: `/schedules?focusSlotId=${sessId}`,
+          tag: `slot-req-${sessId}`,
+          category: 'booking_request',
+          requiresAck: true,
+        })
       } catch (notifErr) {
         console.warn('Could not insert slot request notifications:', notifErr)
       }
@@ -870,6 +890,46 @@ export async function updateSchedule(
       .select('*')
       .eq('id', scheduleId)
       .maybeSingle()
+    
+  if (userScope.role === 'teacher') {
+      const isDirectOwner =
+        !beforeSchedule ||
+        !beforeSchedule.teacher_id ||
+        beforeSchedule.teacher_id === userScope.userId
+
+      if (!isDirectOwner) {
+        const { data: activeProxy } = await (supabase
+          .from('teacher_substitutions') as any)
+          .select('id')
+          .eq('schedule_id', scheduleId)
+          .eq('substitute_teacher_id', userScope.userId)
+          .neq('status', 'cancelled')
+          .limit(1)
+          .maybeSingle()
+
+        if (!activeProxy) {
+          return { success: false, error: 'Permission denied: You can only modify your own scheduled sessions.' }
+        }
+      }
+
+      // Only enforce subject-ownership check when assigning or changing the subject
+      if (data.class_subject_id !== undefined) {
+        if (!data.class_subject_id) {
+          return { success: false, error: 'Permission denied: A valid assigned class subject is required.' }
+        }
+        const { data: ownershipRow } = await supabase
+          .from('class_subjects')
+          .select('id, teacher_id')
+          .eq('id', data.class_subject_id)
+          .maybeSingle()
+
+        if (!ownershipRow || ownershipRow.teacher_id !== userScope.userId) {
+          return { success: false, error: 'Permission denied: You are not assigned to this subject.' }
+        }
+      } else if (data.subject_name !== undefined && data.subject_name !== beforeSchedule?.subject_name) {
+        return { success: false, error: 'Permission denied: Subject reassignment requires an assigned class subject.' }
+      }
+    }
 
     // 2. Perform DB update
     const updatePayload: any = {}
@@ -987,9 +1047,9 @@ export async function updateSchedule(
   }
 }
 
-// 7. Update Schedule Status (e.g. 'confirmed', 'requested', 'skipped', with decline reason)
+// 7. Update Schedule Status (e.g. 'confirmed', 'requested', 'skipped', 'rejected', with decline reason)
 export async function updateScheduleStatus(scheduleId: string, data: {
-  status: 'confirmed' | 'requested' | 'skipped' | 'scheduled'
+  status: 'confirmed' | 'requested' | 'skipped' | 'rejected' | 'scheduled'
   is_skipped?: boolean
   skipped_reason?: string
   skipped_by?: string
@@ -1008,26 +1068,38 @@ export async function updateScheduleStatus(scheduleId: string, data: {
 
   try {
     const supabase = await createClient()
+    const pool = getPgPool()
 
     const { data: existing } = await (supabase.from('schedules') as any)
       .select('*')
       .eq('id', scheduleId)
       .single()
 
+    if (!existing) return { error: 'Schedule session not found.' }
+
     const currentMeta = (existing as any)?.metadata || {}
+    const isRejected = data.status === 'rejected'
+    const isSkipped = data.status === 'skipped'
+
     const updatedMeta = {
       ...currentMeta,
       status: data.status,
-      is_skipped: data.is_skipped ?? (data.status === 'skipped'),
-      skipped_reason: data.status === 'confirmed' ? null : (data.skipped_reason || currentMeta.skipped_reason || null),
-      skipped_by: data.status === 'confirmed' ? null : (data.skipped_by || currentMeta.skipped_by || null),
-      decline_reason: data.status === 'confirmed' ? null : (data.decline_reason || currentMeta.decline_reason || null),
+      is_skipped: isRejected ? false : (data.is_skipped ?? isSkipped),
+      skipped_reason: (data.status === 'confirmed' || isRejected)
+        ? null
+        : (data.skipped_reason || currentMeta.skipped_reason || null),
+      skipped_by: (data.status === 'confirmed' || isRejected)
+        ? null
+        : (data.skipped_by || currentMeta.skipped_by || null),
+      decline_reason: data.status === 'confirmed'
+        ? null
+        : (data.decline_reason || currentMeta.decline_reason || null),
     }
 
     const VALID_PG_SESSION_STATUSES = new Set(['scheduled', 'in_progress', 'completed', 'cancelled'])
     const pgStatus = VALID_PG_SESSION_STATUSES.has(data.status)
       ? data.status
-      : (data.status === 'skipped' ? 'cancelled' : 'scheduled')
+      : ((isSkipped || isRejected) ? 'cancelled' : 'scheduled')
 
     const { error } = await (supabase.from('schedules') as any)
       .update({
@@ -1039,6 +1111,25 @@ export async function updateScheduleStatus(scheduleId: string, data: {
     if (error) return { error: error.message }
 
     const subjectName = (existing as any)?.subject_name || 'Practical Session'
+    const batchName = (existing as any)?.batch_name || ''
+    const slotLabel = `${String((existing as any)?.day_key || '').toUpperCase()} ${String((existing as any)?.slot_id || '').toUpperCase()}`.trim()
+
+    // Resolve the exact teacher user ID so only this teacher receives the status notification
+    let targetTeacherUserId: string | null = (existing as any)?.teacher_id || null
+    if (!targetTeacherUserId && (existing as any)?.class_subject_id) {
+      const csRes = await pool.query(
+        `SELECT teacher_id FROM public.class_subjects WHERE id = $1 LIMIT 1;`,
+        [(existing as any).class_subject_id]
+      )
+      targetTeacherUserId = csRes.rows[0]?.teacher_id || null
+    }
+    if (!targetTeacherUserId && currentMeta.requested_by) {
+      const profRes = await pool.query(
+        `SELECT id FROM public.profiles WHERE full_name ILIKE $1 LIMIT 1;`,
+        [String(currentMeta.requested_by).trim()]
+      )
+      targetTeacherUserId = profRes.rows[0]?.id || null
+    }
 
     // Record UPDATE audit event for status change
     await recordAuditEvent({
@@ -1059,43 +1150,66 @@ export async function updateScheduleStatus(scheduleId: string, data: {
       metadata: { operation: 'update_schedule_status' },
     })
 
-    // If declined with reason, notify the teacher
-    if (data.status === 'skipped' && data.decline_reason) {
-      const notifId = `notif-slot-dec-${Date.now()}`
-      try {
-        const pool = getPgPool()
-        await pool.query(
-          `INSERT INTO public.lab_notifications (id, target_role, title, message, severity, is_read, created_at)
-           VALUES ($1, 'teacher', $2, $3, 'warning', false, NOW())
-           ON CONFLICT (id) DO NOTHING;`,
-          [
-            notifId,
-            `Slot Request Declined: ${subjectName}`,
-            `Your booking request for ${subjectName} was declined. Reason: "${data.decline_reason}"`,
-          ]
-        )
-      } catch (notifErr) {
-        console.warn('Could not insert slot decline notification:', notifErr)
-      }
-    }
+    // Notify ONLY the owning/requesting teacher (never broadcast to all teachers)
+    if (targetTeacherUserId && targetTeacherUserId !== userScope.userId) {
+      let notifCategory: string | null = null
+      let notifTitle = ''
+      let notifMessage = ''
+      let notifSeverity: 'info' | 'warning' | 'critical' = 'info'
+      let requiresAck = false
 
-    // If approved, notify the teacher
-    if (data.status === 'confirmed') {
-      const notifId = `notif-slot-app-${Date.now()}`
-      try {
-        const pool = getPgPool()
-        await pool.query(
-          `INSERT INTO public.lab_notifications (id, target_role, title, message, severity, is_read, created_at)
-           VALUES ($1, 'teacher', $2, $3, 'info', false, NOW())
-           ON CONFLICT (id) DO NOTHING;`,
-          [
-            notifId,
-            `Slot Request Approved: ${subjectName}`,
-            `Your booking request for ${subjectName} has been approved and confirmed.`,
-          ]
-        )
-      } catch (notifErr) {
-        console.warn('Could not insert slot approval notification:', notifErr)
+      if (isRejected) {
+        notifCategory = 'booking_denied'
+        notifTitle = `Slot Request Declined: ${subjectName}`
+        notifMessage = `Your booking request for ${subjectName} (${batchName} • ${slotLabel}) was declined. Reason: "${data.decline_reason || 'Slot unavailable'}". You can submit a new request for another slot.`
+        notifSeverity = 'warning'
+        requiresAck = true
+      } else if (data.status === 'confirmed') {
+        notifCategory = 'booking_approved'
+        notifTitle = `Slot Request Approved: ${subjectName}`
+        notifMessage = `Your booking request for ${subjectName} (${batchName} • ${slotLabel}) has been approved and confirmed.`
+        notifSeverity = 'info'
+        requiresAck = false
+      } else if (isSkipped) {
+        notifCategory = 'session_status'
+        notifTitle = `Practical Session Marked Skipped: ${subjectName}`
+        notifMessage = `${subjectName} (${batchName} • ${slotLabel}) was marked skipped${data.skipped_by ? ` by ${data.skipped_by}` : ''}. Reason: "${data.skipped_reason || 'Not specified'}"`
+        notifSeverity = 'warning'
+        requiresAck = true
+      }
+
+      if (notifCategory) {
+        const notifId = `notif-slot-${notifCategory}-${scheduleId}-${Date.now()}`
+        const metaJson = JSON.stringify({
+          schedule_id: scheduleId,
+          slot_id: (existing as any)?.slot_id,
+          day_key: (existing as any)?.day_key,
+          specific_date: (existing as any)?.specific_date || null,
+          category: notifCategory,
+          target_user_id: targetTeacherUserId,
+          action_url: isRejected ? '/schedules' : `/schedules?focusSlotId=${scheduleId}`,
+        })
+
+        try {
+          await pool.query(
+            `INSERT INTO public.lab_notifications
+               (id, incident_id, target_role, target_user_id, category, requires_ack, title, message, severity, is_read, metadata, created_at)
+             VALUES ($1, NULL, 'teacher', $2, $3, $4, $5, $6, $7, false, $8::jsonb, NOW())
+             ON CONFLICT (id) DO NOTHING;`,
+            [notifId, targetTeacherUserId, notifCategory, requiresAck, notifTitle, notifMessage, notifSeverity, metaJson]
+          )
+
+          await sendWebPushToUsers([targetTeacherUserId], {
+            title: notifTitle,
+            body: notifMessage,
+            url: isRejected ? '/schedules' : `/schedules?focusSlotId=${scheduleId}`,
+            tag: `schedule-status-${scheduleId}`,
+            category: notifCategory,
+            requiresAck,
+          })
+        } catch (notifErr) {
+          console.warn('Could not dispatch targeted schedule status notification:', notifErr)
+        }
       }
     }
 

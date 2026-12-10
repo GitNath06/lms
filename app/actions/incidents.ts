@@ -47,7 +47,11 @@ export interface LabNotificationRecord {
   id: string
   incident_id?: string | null
   target_role: 'super_admin' | 'lab_incharge' | 'hod' | 'teacher' | 'all'
+  target_user_id?: string | null
   target_lab_id?: string | null
+  category?: string
+  requires_ack?: boolean
+  acknowledged_at?: string | null
   title: string
   message: string
   severity: 'info' | 'warning' | 'critical'
@@ -505,7 +509,7 @@ export async function getIncidents(filters?: {
     query += ` ORDER BY created_at DESC LIMIT 100`
 
     const { rows } = await pool.query(query, params)
-    if (rows && rows.length > 0) {
+    if (Array.isArray(rows)) {
       return rows.map((r) => ({
         ...r,
         created_at: typeof r.created_at === 'string' ? r.created_at : new Date(r.created_at).toISOString(),
@@ -590,29 +594,35 @@ export async function getIncidents(filters?: {
 export async function getNotifications(role?: 'super_admin' | 'lab_incharge' | 'hod' | 'teacher'): Promise<LabNotificationRecord[]> {
   try {
     let effectiveRole = role
-    if (!effectiveRole) {
-      try {
-        const scope = await getServerUserScope()
-        if (scope.role) effectiveRole = scope.role as any
-      } catch { }
-    }
+    let currentUserId: string | null = null
+    try {
+      const scope = await getServerUserScope()
+      if (!effectiveRole && scope.role) effectiveRole = scope.role as any
+      currentUserId = scope.userId || null
+    } catch { }
 
     const pool = getPgPool()
+    const params: any[] = []
+    const conditions: string[] = []
+
+    if (currentUserId) {
+      params.push(currentUserId)
+      conditions.push(`target_user_id = $${params.length}`)
+    }
+
+    if (effectiveRole) {
+      params.push(effectiveRole)
+      conditions.push(`(target_user_id IS NULL AND target_role IN ($${params.length}, 'all'))`)
+    }
+
     let query = `
-      SELECT id, incident_id, target_role, target_lab_id, title, message, severity, is_read, metadata, created_at
+      SELECT id, incident_id, target_role, target_user_id, target_lab_id,
+             category, requires_ack, acknowledged_at, title, message,
+             severity, is_read, metadata, created_at
       FROM public.lab_notifications
     `
-    const params: any[] = []
-    if (effectiveRole) {
-      if (effectiveRole === 'super_admin') {
-        query += ` WHERE target_role IN ('super_admin', 'all')`
-      } else if (effectiveRole === 'lab_incharge') {
-        query += ` WHERE target_role IN ('lab_incharge', 'all')`
-      } else if (effectiveRole === 'hod') {
-        query += ` WHERE target_role IN ('hod', 'all')`
-      } else if (effectiveRole === 'teacher') {
-        query += ` WHERE target_role IN ('teacher', 'all')`
-      }
+    if (conditions.length > 0) {
+      query += ` WHERE (${conditions.join(' OR ')})`
     }
     query += ` ORDER BY created_at DESC LIMIT 60;`
 
@@ -627,7 +637,13 @@ export async function getNotifications(role?: 'super_admin' | 'lab_incharge' | '
             id: row.id,
             incident_id: row.incident_id,
             target_role: row.target_role,
+            target_user_id: row.target_user_id || null,
             target_lab_id: row.target_lab_id,
+            category: row.category || 'general',
+            requires_ack: Boolean(row.requires_ack),
+            acknowledged_at: row.acknowledged_at
+              ? (typeof row.acknowledged_at === 'string' ? row.acknowledged_at : new Date(row.acknowledged_at).toISOString())
+              : null,
             title: row.title,
             message: row.message,
             severity: row.severity,
@@ -711,6 +727,33 @@ export async function markNotificationRead(id: string): Promise<{ success: boole
   return { success: true }
 }
 
+export async function acknowledgeNotification(id: string): Promise<{ success: boolean }> {
+  const scope = await getServerUserScope()
+  if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+    return { success: false }
+  }
+
+  try {
+    const pool = getPgPool()
+    await pool.query(
+      `UPDATE public.lab_notifications
+       SET is_read = true,
+           acknowledged_at = COALESCE(acknowledged_at, NOW()),
+           acknowledged_by = $2
+       WHERE id = $1
+         AND (
+           target_user_id = $2
+           OR (target_user_id IS NULL AND (target_role = $3 OR target_role = 'all' OR $3 = 'super_admin'))
+         );`,
+      [id, scope.userId, scope.role]
+    )
+  } catch (e) {
+    console.warn('Error acknowledging notification in pg pool:', e)
+  }
+
+  return { success: true }
+}
+
 export async function markAllNotificationsRead(role?: string): Promise<{ success: boolean }> {
   const scope = await getServerUserScope()
   if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
@@ -722,7 +765,7 @@ export async function markAllNotificationsRead(role?: string): Promise<{ success
 
   const store = getNotifStore()
   store.forEach((n) => {
-    if (n.target_role === effectiveRole || n.target_role === 'all') {
+    if (!n.requires_ack && (n.target_role === effectiveRole || n.target_role === 'all')) {
       n.is_read = true
     }
   })
@@ -730,8 +773,15 @@ export async function markAllNotificationsRead(role?: string): Promise<{ success
   try {
     const pool = getPgPool()
     await pool.query(
-      `UPDATE public.lab_notifications SET is_read = true WHERE is_read = false AND (target_role = $1 OR target_role = 'all');`,
-      [effectiveRole]
+      `UPDATE public.lab_notifications
+       SET is_read = true
+       WHERE is_read = false
+         AND COALESCE(requires_ack, false) = false
+         AND (
+           target_user_id = $2
+           OR (target_user_id IS NULL AND (target_role = $1 OR target_role = 'all'))
+         );`,
+      [effectiveRole, scope.userId]
     )
   } catch (e) {
     console.warn('Error marking all notifications read in pg pool:', e)
@@ -748,15 +798,84 @@ export async function clearReadNotifications(role?: string): Promise<{ success: 
 
   const effectiveRole = scope.role === 'super_admin' && role ? role : scope.role
 
+  // Purge matching read items from in-memory fallback store so they never resurrect
+  const store = getNotifStore()
+  for (let i = store.length - 1; i >= 0; i--) {
+    const n = store[i]
+    const matchesUser = n.target_user_id && n.target_user_id === scope.userId
+    const matchesRole = !n.target_user_id && (n.target_role === effectiveRole || n.target_role === 'all')
+    if (n.is_read && (matchesUser || matchesRole)) {
+      store.splice(i, 1)
+    }
+  }
+
   try {
     const pool = getPgPool()
     const res = await pool.query(
-      `DELETE FROM public.lab_notifications WHERE is_read = true AND (target_role = $1 OR target_role = 'all');`,
-      [effectiveRole]
+      `DELETE FROM public.lab_notifications
+       WHERE is_read = true
+         AND (
+           target_user_id = $2
+           OR (target_user_id IS NULL AND (target_role = $1 OR target_role = 'all'))
+         );`,
+      [effectiveRole, scope.userId]
     )
     return { success: true, count: res.rowCount || 0 }
   } catch (e) {
     console.warn('Error clearing read notifications in pg pool:', e)
     return { success: false, count: 0 }
   }
+}
+
+export async function deleteNotification(id: string): Promise<{ success: boolean }> {
+  const scope = await getServerUserScope()
+  if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+    return { success: false }
+  }
+
+  const isSuperAdmin = scope.role === 'super_admin'
+
+  // Purge from in-memory fallback store so deleted items never resurrect
+  const store = getNotifStore()
+  for (let i = store.length - 1; i >= 0; i--) {
+    const n = store[i]
+    if (n.id !== id) continue
+    const matchesUser = n.target_user_id && n.target_user_id === scope.userId
+    const matchesRole = !n.target_user_id && (n.target_role === scope.role || n.target_role === 'all')
+    if (isSuperAdmin || matchesUser || matchesRole) {
+      store.splice(i, 1)
+    }
+  }
+
+  try {
+    const pool = getPgPool()
+    if (isSuperAdmin) {
+      await pool.query(`DELETE FROM public.lab_notifications WHERE id = $1;`, [id])
+    } else {
+      await pool.query(
+        `DELETE FROM public.lab_notifications
+         WHERE id = $1
+           AND (
+             target_user_id = $2
+             OR (target_user_id IS NULL AND (target_role = $3 OR target_role = 'all'))
+           );`,
+        [id, scope.userId, scope.role]
+      )
+    }
+  } catch (e) {
+    console.warn('Error deleting notification in pg pool:', e)
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient()
+      let query = (supabase.from('lab_notifications') as any).delete().eq('id', id)
+      if (!isSuperAdmin) {
+        query = query.or(`target_user_id.eq.${scope.userId},and(target_user_id.is.null,target_role.in.(${scope.role},all))`)
+      }
+      await query
+    } catch { }
+  }
+
+  return { success: true }
 }

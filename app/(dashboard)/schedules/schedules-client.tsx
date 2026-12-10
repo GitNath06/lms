@@ -38,10 +38,8 @@ export default function SchedulesClient({
   const [labFilter, setLabFilter] = useState('all')
   const [teacherFilter, setTeacherFilter] = useState('all')
   const [weekOffset, setWeekOffset] = useState<number>(0)
-  const [isAdhocOpen, setIsAdhocOpen] = useState(false)
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    return initialUser || getCachedData<UserProfile>('auth:current-user-profile') || null
-  })
+const [isAdhocOpen, setIsAdhocOpen] = useState(false)
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(initialUser || null)
   const [mounted, setMounted] = useState(false)
 
   const { now } = useLiveSchedule()
@@ -57,6 +55,13 @@ export default function SchedulesClient({
   useEffect(() => {
     setMounted(true)
     if (!initialUser) {
+      const cached = getCachedData<UserProfile>('auth:current-user-profile')
+      if (cached) {
+        setCurrentUser(cached)
+        if (cached.role === 'teacher') {
+          setTeacherFilter('my_sessions')
+        }
+      }
       fetchWithClientCache('auth:profile', () => getCurrentUserProfile(), { staleTimeMs: 120_000 })
         .then((user) => {
           setCurrentUser(user)
@@ -179,8 +184,11 @@ export default function SchedulesClient({
           <span className="font-bold uppercase tracking-wider">
             WEEKLY LABORATORY TIMETABLE &amp; PRACTICAL ROUTINE
           </span>
-          <span className="font-semibold text-zinc-700">
-            Academic Year: {INSTITUTION_CONFIG.academicYear} • Week: {startDayInfo?.formattedEng} – {endDayInfo?.formattedEng} ({startDayInfo?.formattedNp} – {endDayInfo?.formattedNp})
+         <span className="font-semibold text-zinc-700" suppressHydrationWarning>
+            Academic Year: {INSTITUTION_CONFIG.academicYear} • Week:{' '}
+            {mounted
+              ? `${startDayInfo?.formattedEng} – ${endDayInfo?.formattedEng} (${startDayInfo?.formattedNp} – ${endDayInfo?.formattedNp})`
+              : '—'}
           </span>
         </div>
       </div>
@@ -217,7 +225,7 @@ export default function SchedulesClient({
             >
               All Labs
             </button>
-            {((infraLabs && infraLabs.length > 0) ? infraLabs : [
+            {((mounted && infraLabs && infraLabs.length > 0) ? infraLabs : [
               { id: 'comp', name: 'Computer' },
               { id: 'phys', name: 'Physics' },
               { id: 'chem', name: 'Chemistry' },

@@ -27,31 +27,13 @@ function getInitialCalendarSettings(initialSettings?: CalendarSettings | null): 
   if (initialSettings) {
     return normalizeCalendarSettings(initialSettings)
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        return normalizeCalendarSettings(JSON.parse(stored))
-      }
-    } catch (error) {
-      console.warn('[LMR] Ignoring invalid cached calendar settings:', error)
-    }
-  }
   return DEFAULT_CALENDAR_SETTINGS
 }
 
 export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
-  const [settings, setSettings] = useState<CalendarSettings>(() => {
-    const cached = getCachedData<CalendarSettings>('settings:calendar')
-    if (cached) {
-      try {
-        return normalizeCalendarSettings(cached)
-      } catch (error) {
-        console.warn('[LMR] Ignoring invalid in-memory calendar settings:', error)
-      }
-    }
-    return getInitialCalendarSettings(initialSettings)
-  })
+  const [settings, setSettings] = useState<CalendarSettings>(() =>
+    getInitialCalendarSettings(initialSettings)
+  )
   const [mounted, setMounted] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -84,7 +66,26 @@ export function useCalendarSettings(initialSettings?: CalendarSettings | null) {
   useEffect(() => {
     let isMounted = true
     setMounted(true)
-
+    
+    if (!initialSettings) {
+      const cached = getCachedData<CalendarSettings>('settings:calendar')
+      if (cached) {
+        try {
+          setSettings(normalizeCalendarSettings(cached))
+        } catch (error) {
+          console.warn('[LMR] Ignoring invalid in-memory calendar settings:', error)
+        }
+      } else {
+        try {
+          const stored = localStorage.getItem(STORAGE_KEY)
+          if (stored) {
+            setSettings(normalizeCalendarSettings(JSON.parse(stored)))
+          }
+        } catch (error) {
+          console.warn('[LMR] Ignoring invalid cached calendar settings:', error)
+        }
+      }
+    }
     // A. Reconcile directly with PostgreSQL, bypassing process and client caches.
     getCalendarSettingsAction().then((result) => {
       if (!isMounted) return

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useOnlineStaffIds } from '@/components/layout/staff-presence-tracker'
 import {
   Shield,
   ShieldCheck,
@@ -67,6 +68,7 @@ export default function UserAccessManager({
   isEditModeUnlocked,
   triggerToast,
 }: UserAccessManagerProps) {
+  const onlineStaffIds = useOnlineStaffIds()
   const [users, setUsers] = useState<UserProfile[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -495,7 +497,13 @@ export default function UserAccessManager({
           <div>
             <CardTitle className="text-sm font-bold text-zinc-950 dark:text-white flex items-center gap-2">
               <Users className="h-4 w-4 text-indigo-500" />
-              Teacher & Staff Directory
+              <span>Teacher & Staff Directory</span>
+              {onlineStaffIds.size > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#22c55e] shadow-[0_0_6px_#22c55e] animate-pulse" />
+                  {onlineStaffIds.size} online
+                </span>
+              )}
             </CardTitle>
             <CardDescription className="text-xs text-subtext font-sans mt-0.5">
               Showing {filteredUsers.length} of {users.length} accounts
@@ -533,6 +541,7 @@ export default function UserAccessManager({
               </thead>
               <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
                 {filteredUsers.map((u) => {
+                  const isOnline = onlineStaffIds.has(u.id)
                   const initials = u.full_name
                     .split(' ')
                     .map((n) => n[0])
@@ -540,7 +549,7 @@ export default function UserAccessManager({
                     .join('')
                     .toUpperCase()
 
-                  const isSuperAdmin = u.role === 'super_admin'
+                const isSuperAdmin = u.role === 'super_admin'
                   const isIncharge = u.role === 'lab_incharge'
                   const isHOD = u.role === 'hod'
 
@@ -553,29 +562,38 @@ export default function UserAccessManager({
                       {/* Name & Email */}
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
-                          <div
-                            onClick={(e) => {
-                              if (!isEditModeUnlocked) return
-                              e.stopPropagation()
-                              setTargetPhotoUser(u)
-                              staffPhotoInputRef.current?.click()
-                            }}
-                            title={isEditModeUnlocked ? 'Click to change profile picture' : undefined}
-                            className="relative h-8.5 w-8.5 rounded-xl overflow-hidden flex items-center justify-center text-xs font-bold shrink-0 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80 group/avatar cursor-pointer"
-                          >
-                            {u.photo_url || u.avatar_url ? (
-                              <img
-                                src={u.photo_url || u.avatar_url!}
-                                alt={u.full_name}
-                                className="h-full w-full object-cover"
+                          <div className="relative shrink-0">
+                            <div
+                              onClick={(e) => {
+                                if (!isEditModeUnlocked) return
+                                e.stopPropagation()
+                                setTargetPhotoUser(u)
+                                staffPhotoInputRef.current?.click()
+                              }}
+                              title={isEditModeUnlocked ? 'Click to change profile picture' : undefined}
+                              className="relative h-8.5 w-8.5 rounded-xl overflow-hidden flex items-center justify-center text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700/80 group/avatar cursor-pointer"
+                            >
+                              {u.photo_url || u.avatar_url ? (
+                                <img
+                                  src={u.photo_url || u.avatar_url!}
+                                  alt={u.full_name}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                initials
+                              )}
+                              {isEditModeUnlocked && (
+                                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                  <Camera className="h-3.5 w-3.5" />
+                                </div>
+                              )}
+                            </div>
+                            {isOnline && (
+                              <span
+                                title="Currently active in LabSync"
+                                aria-label="Online now"
+                                className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#22c55e] ring-2 ring-white dark:ring-[#121212] shadow-[0_0_8px_#22c55e]"
                               />
-                            ) : (
-                              initials
-                            )}
-                            {isEditModeUnlocked && (
-                              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-white">
-                                <Camera className="h-3.5 w-3.5" />
-                              </div>
                             )}
                           </div>
                           <div>

@@ -16,6 +16,7 @@ import { PwaInstallPrompt } from '@/components/pwa/pwa-install-prompt'
 import { getCurrentUserProfile, signOut } from '@/app/actions/auth'
 import { AcademicYearProvider, HistoricalArchiveShield } from '@/lib/context/academic-year-context'
 import PendingVerificationBanner from '@/components/dashboard/pending-verification-banner'
+import { StaffPresenceTracker } from '@/components/layout/staff-presence-tracker'
 
 export default async function DashboardLayout({
   children,
@@ -54,7 +55,9 @@ export default async function DashboardLayout({
   return (
     <AcademicYearProvider>
       {/* Purge obsolete prototype localStorage keys once on mount */}
+
       <ClientStorageEvictor />
+      {profile?.id && <StaffPresenceTracker userId={profile.id} />}
 
       <div className="flex h-screen bg-canvas text-zinc-900 dark:text-zinc-100 transition-colors duration-200 print:h-auto print:bg-white print:p-0 print:m-0 print:block">
         {/* Global Command Palette */}
@@ -94,6 +97,7 @@ export default async function DashboardLayout({
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <HeaderSearchTrigger />
               <NotificationBell
+                currentUserId={profile?.id}
                 currentUserRole={role}
                 currentUserName={profile?.full_name}
               />

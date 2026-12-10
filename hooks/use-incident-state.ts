@@ -1,5 +1,7 @@
 'use client'
 
+import { subscribeToSync } from '@/lib/sync-bus'
+
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   reportIncident,
@@ -8,8 +10,10 @@ import {
   getIncidents,
   getNotifications,
   markNotificationRead as markNotifReadAction,
+  acknowledgeNotification as acknowledgeNotifAction,
   markAllNotificationsRead as markAllNotifsReadAction,
   clearReadNotifications as clearReadNotifsAction,
+  deleteNotification as deleteNotificationAction,
   type LabIncidentRecord,
   type LabNotificationRecord,
 } from '@/app/actions/incidents'
@@ -188,7 +192,7 @@ export function useIncidentState() {
           }
         }
         try {
-          invalidateCacheByPrefix('incidents')
+          invalidateCacheByPrefix('notifications')
           if (typeof window !== 'undefined') {
             localStorage.setItem(NOTIFS_KEY, JSON.stringify(updated))
             queueMicrotask(() => {
@@ -262,18 +266,37 @@ export function useIncidentState() {
   useEffect(() => {
     loadRemoteData()
 
-    const handleOnline = () => {
-      flushOutbox()
+    const refreshNotificationsNow = () => {
+      invalidateCacheByPrefix('notifications')
       loadRemoteData()
     }
-    window.addEventListener('online', handleOnline)
 
-    // High-reliability background sync heartbeat (every 20 seconds)
+    const handleOnline = () => {
+      flushOutbox()
+      refreshNotificationsNow()
+    }
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNotificationsNow()
+      }
+    }
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('focus', refreshNotificationsNow)
+    document.addEventListener('visibilitychange', handleVisibility)
+
+    const unsubSchedulesSync = subscribeToSync('schedules', () => {
+      refreshNotificationsNow()
+    })
+    const unsubNotifsSync = subscribeToSync('incidents', () => {
+      refreshNotificationsNow()
+    })
+
+    // High-reliability background sync heartbeat (every 12 seconds)
     const syncInterval = setInterval(() => {
       if (typeof window !== 'undefined' && navigator.onLine) {
         loadRemoteData()
       }
-    }, 20000)
+    }, 12000)
 
     if (isSupabaseConfigured()) {
       try {
@@ -282,9 +305,20 @@ export function useIncidentState() {
         const channel = supabase
           .channel(channelName)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_incidents' }, () => {
+            invalidateCacheByPrefix('incidents')
             loadRemoteData()
           })
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_notifications' }, () => {
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_notifications' }, (payload: any) => {
+            invalidateCacheByPrefix('notifications')
+            if (payload?.eventType === 'INSERT' && payload?.new?.id) {
+              setNotifications((prev) =>
+                prev.some((n) => n.id === payload.new.id) ? prev : [payload.new, ...prev]
+              )
+            } else if (payload?.eventType === 'UPDATE' && payload?.new?.id) {
+              setNotifications((prev) =>
+                prev.map((n) => (n.id === payload.new.id ? { ...n, ...payload.new } : n))
+              )
+            }
             loadRemoteData()
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'workstation_issues' }, () => {
@@ -295,6 +329,10 @@ export function useIncidentState() {
         return () => {
           clearInterval(syncInterval)
           window.removeEventListener('online', handleOnline)
+          window.removeEventListener('focus', refreshNotificationsNow)
+          document.removeEventListener('visibilitychange', handleVisibility)
+          unsubSchedulesSync()
+          unsubNotifsSync()
           supabase.removeChannel(channel)
         }
       } catch {}
@@ -303,6 +341,10 @@ export function useIncidentState() {
     return () => {
       clearInterval(syncInterval)
       window.removeEventListener('online', handleOnline)
+      window.removeEventListener('focus', refreshNotificationsNow)
+      document.removeEventListener('visibilitychange', handleVisibility)
+      unsubSchedulesSync()
+      unsubNotifsSync()
     }
   }, [flushOutbox, loadRemoteData])
 
@@ -575,10 +617,22 @@ export function useIncidentState() {
     }
   }
 
+  const acknowledgeNotif = async (id: string) => {
+    const nowIso = new Date().toISOString()
+    persistNotifs((prev) =>
+      prev.map((n) =>
+        n.id === id ? { ...n, is_read: true, acknowledged_at: nowIso } : n
+      )
+    )
+    if (navigator.onLine) {
+      await acknowledgeNotifAction(id)
+    }
+  }
+
   const markAllAsRead = async (role?: string) => {
     persistNotifs((prev) =>
       prev.map((n) =>
-        !role || n.target_role === role || n.target_role === 'all'
+        !n.requires_ack && (!role || n.target_role === role || n.target_role === 'all')
           ? { ...n, is_read: true }
           : n
       )
@@ -597,6 +651,15 @@ export function useIncidentState() {
 
   const unreadCount = notifications.filter((n) => !n.is_read).length
 
+  const deleteNotification = async (id: string) => {
+
+    persistNotifs((prev) => prev.filter((n) => n.id !== id))
+
+    await deleteNotificationAction(id)
+
+  }
+
+
   return {
     incidents,
     notifications,
@@ -608,8 +671,11 @@ export function useIncidentState() {
     escalateToHOD,
     resolveIncident,
     markAsRead,
+    acknowledgeNotif,
     markAllAsRead,
     clearReadNotifications,
+
+    deleteNotification,
     flushOutbox,
   }
 }

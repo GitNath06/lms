@@ -160,38 +160,99 @@ function SessionActionModalContent({
 
   const todayStr = getNepalDateStr(new Date())
   const holidayItem = getHolidayForDate(todayStr)
-  const isHoliday = Boolean(holidayItem)
+  
+ const isHoliday = Boolean(holidayItem)
 
   const allClasses = (infraClasses && infraClasses.length > 0) ? infraClasses : []
   const allPeriods = (infraPeriods && infraPeriods.length > 0) ? infraPeriods : []
   const allLabs = (infraLabs && infraLabs.length > 0) ? infraLabs : []
-  const scopedClasses = (isTeacher && userScope.assignedClasses.length > 0)
-    ? allClasses.filter((c) =>
-        userScope.assignedClasses.some((ac) => ac === c.name || c.name.includes(ac) || ac.includes(c.name))
+
+// 1. Resolve all subject assignments owned by this teacher first
+  const teacherOwnedSubjects = useMemo(() => {
+    if (!isTeacher) return []
+    const rawSubs = (infraSubjects && infraSubjects.length > 0) ? infraSubjects : []
+    const ownedFromInfra = rawSubs.filter((s) => {
+      const subTeacherId = (s as any).teacherId || ''
+      if (currentUser?.id && subTeacherId) {
+        return subTeacherId === currentUser.id
+      }
+      const subCode = s.code.trim().toLowerCase()
+      const subTitle = s.title.trim().toLowerCase()
+      return userScope.assignedSubjects.some((asub) => {
+        const assignedCsId = (asub as any).classSubjectId
+        const gradeMatches = !asub.grade || s.grade === asub.grade || matchesGrade(s.grade, asub.grade)
+        return (
+          (assignedCsId && ((s as any).classSubjectId === assignedCsId || (s as any).id === assignedCsId)) ||
+          (gradeMatches && (
+            asub.code.trim().toLowerCase() === subCode ||
+            (subTitle.length > 0 && asub.title.trim().toLowerCase() === subTitle)
+          ))
+        )
+      })
+    })
+
+    const seen = new Set<string>()
+    const unique: typeof ownedFromInfra = []
+    for (const s of ownedFromInfra) {
+      const key = (s as any).classSubjectId || (s as any).id || `${s.grade}::${s.code.trim().toUpperCase()}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        unique.push(s)
+      }
+    }
+    return unique
+  }, [isTeacher, infraSubjects, currentUser?.id, userScope.assignedSubjects])
+
+  // 2. Derive allowed classes strictly from the teacher's assigned subjects
+  const scopedClasses = useMemo(() => {
+    if (!isTeacher) return allClasses
+
+    const allowedGradeNames = new Set<string>(userScope.assignedClasses)
+    for (const s of teacherOwnedSubjects) {
+      if (s.grade) allowedGradeNames.add(s.grade)
+    }
+
+    if (allowedGradeNames.size === 0) return []
+
+    const matched = allClasses.filter((c) =>
+      Array.from(allowedGradeNames).some(
+        (ag) => ag === c.name || matchesGrade(c.name, ag) || matchesGrade(ag, c.name)
       )
-    : allClasses
+    )
+
+    if (matched.length > 0) return matched
+    return Array.from(allowedGradeNames).map((name) => ({ id: name, name }))
+  }, [isTeacher, allClasses, teacherOwnedSubjects, userScope.assignedClasses])
 
   const rawInitialGrade = formatGradeBadge(session?.grade || '12C')
-  const initialGrade = (isTeacher && userScope.assignedClasses.length > 0)
-    ? (scopedClasses.find((c) => c.name === rawInitialGrade)?.name || scopedClasses[0]?.name || userScope.assignedClasses[0])
+  const initialGrade = isTeacher
+    ? (scopedClasses.find((c: any) => c.name === rawInitialGrade || matchesGrade(c.name, rawInitialGrade))?.name ||
+       scopedClasses[0]?.name ||
+       '')
     : rawInitialGrade
 
+  // 3. Filter subjects for the selected class
   const getSubjectsForGrade = useCallback((gradeName: string) => {
+    if (isTeacher) {
+      if (teacherOwnedSubjects.length === 0) return []
+      const direct = teacherOwnedSubjects.filter((s) => s.grade === gradeName)
+      if (direct.length > 0) return direct
+      const fuzzy = teacherOwnedSubjects.filter((s) => matchesGrade(s.grade, gradeName))
+      if (fuzzy.length > 0) return fuzzy
+      return teacherOwnedSubjects
+    }
+
     const rawSubs = (infraSubjects && infraSubjects.length > 0) ? infraSubjects : []
-    // 1. Direct match
     const direct = rawSubs.filter((s) => s.grade === gradeName)
     let candidate = direct
-    // 2. If no direct match, fuzzy match
     if (candidate.length === 0) {
       const fuzzy = rawSubs.filter((s) => matchesGrade(s.grade, gradeName))
       if (fuzzy.length > 0) candidate = fuzzy
     }
-    // 3. If still empty, return all raw subjects
     if (candidate.length === 0) {
       candidate = rawSubs
     }
 
-    // Deduplicate candidate subjects by code so dropdown options and keys are strictly unique
     const seenCodes = new Set<string>()
     const uniqueCandidate: typeof candidate = []
     for (const s of candidate) {
@@ -201,19 +262,8 @@ function SessionActionModalContent({
         uniqueCandidate.push(s)
       }
     }
-
-    if (isTeacher && userScope.assignedSubjects.length > 0) {
-      const filtered = uniqueCandidate.filter((s) =>
-        userScope.assignedSubjects.some((asub) =>
-          asub.code.toLowerCase() === s.code.toLowerCase() ||
-          asub.title.toLowerCase().includes(s.title.toLowerCase()) ||
-          s.title.toLowerCase().includes(asub.title.toLowerCase())
-        )
-      )
-      return filtered.length > 0 ? filtered : uniqueCandidate
-    }
     return uniqueCandidate
-  }, [infraSubjects, isTeacher, userScope.assignedSubjects])
+  }, [isTeacher, teacherOwnedSubjects, infraSubjects])
 
   // Booking form state
   const [bookDayKey, setBookDayKey] = useState<DayKey>(session?.dayKey || 'mon')
@@ -225,7 +275,7 @@ function SessionActionModalContent({
     return getSubjectsForGrade(bookGrade)
   }, [getSubjectsForGrade, bookGrade])
 
-  const initialBookSub = bookClassSubjects[0] || infraSubjects?.[0] || { code: '', title: '', labId: '' }
+  const initialBookSub = bookClassSubjects[0] || (!isTeacher ? infraSubjects?.[0] : null) || { code: '', title: '', labId: '' }
   const initialCls = scopedClasses.find((c: any) => c.name === initialGrade) || allClasses.find((c: any) => c.name === initialGrade)
 
   const [bookSubjectCode, setBookSubjectCode] = useState<string>(session?.subjectCode || initialBookSub.code)
@@ -238,6 +288,38 @@ function SessionActionModalContent({
       ? teacherName
       : (session?.teacher || (initialBookSub as any)?.teacherName || '')
   )
+
+  const isExistingSavedSession = Boolean(session?.id && !session.id.startsWith('adhoc-') && session?.subjectCode)
+
+  // 4. Auto-sync Class, Subject & Auto-Paired Lab once async infrastructure data loads
+  useEffect(() => {
+    if (!isTeacher || isExistingSavedSession) return
+    if (scopedClasses.length === 0) return
+
+    const validClass = scopedClasses.find(
+      (c: any) => c.name === bookGrade || matchesGrade(c.name, bookGrade)
+    )
+    const targetGrade = validClass ? validClass.name : scopedClasses[0].name
+    if (targetGrade !== bookGrade) {
+      setBookGrade(targetGrade)
+      return
+    }
+
+    if (bookClassSubjects.length > 0) {
+      const stillValid = bookClassSubjects.some(
+        (s) => s.code.trim().toLowerCase() === bookSubjectCode.trim().toLowerCase()
+      )
+      if (!bookSubjectCode || !stillValid) {
+        const firstSub = bookClassSubjects[0]
+        setBookSubjectCode(firstSub.code)
+        setBookSubjectTitle(firstSub.title)
+        if (firstSub.labId) {
+          setBookLabKey(firstSub.labId as MasterRoutineItem['labKey'])
+        }
+      }
+    }
+  }, [isTeacher, isExistingSavedSession, scopedClasses, bookGrade, bookClassSubjects, bookSubjectCode])
+
   const [bookIsRecurring, setBookIsRecurring] = useState<boolean>(Boolean(session && !session.isAdHoc && !session.specificDate && !session.id?.startsWith('adhoc-')))
   const [bookTeacherId, setBookTeacherId] = useState<string | null>(() => {
     if (isTeacher) return currentUser?.id || null
@@ -249,6 +331,66 @@ function SessionActionModalContent({
   const [bookStudents, setBookStudents] = useState<number>(
     (initialCls as any)?.capacity || (initialCls as any)?.strength || session?.defaultStudents || 0
   )
+
+  // Scope Admin/In-Charge Instructor options to teachers assigned to the selected Class & Subject
+  const { scopedBookingFaculty, hasAssignedSubjectFaculty } = useMemo(() => {
+    if (isTeacher || !infraFaculty || infraFaculty.length === 0) {
+      return { scopedBookingFaculty: infraFaculty || [], hasAssignedSubjectFaculty: false }
+    }
+
+    const rawSubs = (infraSubjects && infraSubjects.length > 0) ? infraSubjects : []
+    const normCode = (bookSubjectCode || '').trim().toLowerCase()
+    const matchingMappings = rawSubs.filter((s) => {
+      const gradeMatches = !bookGrade || s.grade === bookGrade || matchesGrade(s.grade, bookGrade)
+      const codeMatches = !normCode || s.code.trim().toLowerCase() === normCode
+      return gradeMatches && codeMatches
+    })
+
+    const assignedIds = new Set<string>()
+    const assignedNames = new Set<string>()
+    for (const m of matchingMappings) {
+      if ((m as any).teacherId) assignedIds.add(String((m as any).teacherId))
+      if ((m as any).teacherName) assignedNames.add(String((m as any).teacherName).trim().toLowerCase())
+    }
+
+    const matched = infraFaculty.filter(
+      (f) => assignedIds.has(String(f.id)) || assignedNames.has(f.name.trim().toLowerCase())
+    )
+
+    if (matched.length > 0) {
+      if (isExistingSavedSession && session?.teacher) {
+        const alreadyIncluded = matched.some(
+          (f) => f.name.trim().toLowerCase() === session.teacher.trim().toLowerCase()
+        )
+        if (!alreadyIncluded) {
+          const existingFac = infraFaculty.find(
+            (f) => f.name.trim().toLowerCase() === session.teacher.trim().toLowerCase()
+          )
+          if (existingFac) {
+            return { scopedBookingFaculty: [existingFac, ...matched], hasAssignedSubjectFaculty: true }
+          }
+        }
+      }
+      return { scopedBookingFaculty: matched, hasAssignedSubjectFaculty: true }
+    }
+
+    return { scopedBookingFaculty: infraFaculty, hasAssignedSubjectFaculty: false }
+  }, [isTeacher, infraFaculty, infraSubjects, bookGrade, bookSubjectCode, isExistingSavedSession, session?.teacher])
+
+  // Auto-pair Instructor for Admin/In-Charge when Class/Subject or async infrastructure loads
+  useEffect(() => {
+    if (isTeacher || isExistingSavedSession) return
+    if (scopedBookingFaculty.length === 0) return
+
+    const currentStillValid = bookTeacher && scopedBookingFaculty.some(
+      (f) => f.name.trim().toLowerCase() === bookTeacher.trim().toLowerCase()
+    )
+    if (!currentStillValid) {
+      const primary = scopedBookingFaculty[0]
+      setBookTeacher(primary.name)
+      setBookTeacherId(primary.id)
+    }
+  }, [isTeacher, isExistingSavedSession, scopedBookingFaculty, bookTeacher])
 
   const currentTeacherDisplayName = isTeacher
     ? (currentUser?.full_name || teacherName || 'Current Teacher')
@@ -274,19 +416,19 @@ function SessionActionModalContent({
     }
   }
 
-  const handleBookSubjectChange = (code: string) => {
-    setBookSubjectCode(code)
-    const sub = infraSubjects.find((s) => s.code === code)
-    if (sub) {
-      setBookSubjectTitle(sub.title)
-      setBookLabKey((sub.labId || '') as MasterRoutineItem['labKey'])
-      if (!isTeacher) {
-        const teacher = infraFaculty.find((f) => f.id === sub.teacherId)
-        setBookTeacher(teacher ? teacher.name : (sub as any).teacherName || '')
-        setBookTeacherId(teacher ? teacher.id : (sub as any).teacherId || null)
-      }
+const handleBookSubjectChange = (code: string) => {
+  setBookSubjectCode(code)
+  const sub = bookClassSubjects.find((s) => s.code === code) || (!isTeacher ? infraSubjects.find((s) => s.code === code) : undefined)
+  if (sub) {
+    setBookSubjectTitle(sub.title)
+    setBookLabKey((sub.labId || '') as MasterRoutineItem['labKey'])
+    if (!isTeacher) {
+      const teacher = infraFaculty.find((f) => f.id === sub.teacherId)
+      setBookTeacher(teacher ? teacher.name : (sub as any).teacherName || '')
+      setBookTeacherId(teacher ? teacher.id : (sub as any).teacherId || null)
     }
   }
+}
 
   // Find consecutive next session for merging
   const currentSlotIdx = (session && allPeriods.length > 0) ? allPeriods.findIndex((t) => t.id === session.slotId) : -1
@@ -480,7 +622,7 @@ function SessionActionModalContent({
       const hasRoomConflict = allRoutines.some((s) => {
         if (session?.id && s.id === session.id) return false
         if (s.dayKey !== bookDayKey) return false
-        if (s.isSkipped || s.status === 'skipped') return false
+        if (s.isSkipped || s.status === 'skipped' || s.status === 'rejected') return false
 
         // Date specificity checks
         const sDate = s.specificDate ? s.specificDate.split('T')[0] : (s.date ? s.date.split('T')[0] : null)
@@ -509,6 +651,17 @@ function SessionActionModalContent({
         setSubError(`Facility conflict: "${targetLabInfo?.name || 'Selected laboratory'}" is already reserved for another scheduled session during this period.`)
         setIsSubmitting(false)
         return
+      }
+
+      if (isTeacher) {
+        const matchedAssignedSub = bookClassSubjects.find(
+          (s) => s.code.trim().toLowerCase() === bookSubjectCode.trim().toLowerCase()
+        )
+        if (!bookSubjectCode || !matchedAssignedSub) {
+          setSubError('Authorization denied: You can only request or book lab sessions for subjects assigned to you.')
+          setIsSubmitting(false)
+          return
+        }
       }
 
       const assignedTeacher = isTeacher ? (currentUser?.full_name || 'Subject Teacher') : bookTeacher
@@ -1354,14 +1507,14 @@ function SessionActionModalContent({
                         onChange={(e) => {
                           const val = e.target.value
                           setBookTeacher(val)
-                          const fac = infraFaculty.find((f) => f.name === val)
+                          const fac = scopedBookingFaculty.find((f) => f.name === val) || infraFaculty.find((f) => f.name === val)
                           setBookTeacherId(fac ? fac.id : null)
                         }}
                         className="h-10 text-sm font-medium font-sans"
                       >
-                        {infraFaculty.map((f) => (
+                        {scopedBookingFaculty.map((f) => (
                           <option key={f.id} value={f.name}>
-                            {f.name} ({f.role || 'Faculty'})
+                            {f.name} ({f.role || 'Faculty'}){!hasAssignedSubjectFaculty ? ' • Unmapped' : ''}
                           </option>
                         ))}
                       </Select>

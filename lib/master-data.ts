@@ -37,7 +37,7 @@ export interface MasterRoutineItem {
   coTeacher?: string
   classSubjectId?: string | null
   academicYearId?: string | null
-  status?: 'confirmed' | 'requested' | 'skipped'
+  status?: 'confirmed' | 'requested' | 'skipped' | 'rejected'
   isSkipped?: boolean
   skippedReason?: string
   skippedBy?: string

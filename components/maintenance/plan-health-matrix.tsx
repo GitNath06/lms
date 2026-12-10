@@ -62,7 +62,7 @@ export default function PlanHealthMatrix({
 
   return (
     <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xs font-sans space-y-4">
-      {/* Matrix Header & Toggle */}
+      {/* Overview Header & Toggle */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800">
         <div>
           <div className="flex items-center gap-2">
@@ -70,7 +70,7 @@ export default function PlanHealthMatrix({
               <Layers className="h-4 w-4" />
             </div>
             <h3 className="text-sm font-bold text-zinc-950 dark:text-white tracking-tight">
-              Lab Maintenance Status Matrix
+              Lab Maintenance Status Overview
             </h3>
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -117,7 +117,7 @@ export default function PlanHealthMatrix({
         </div>
       </div>
 
-      {/* VIEW 1: Facility Matrix Cards */}
+      {/* VIEW 1: Facility Overview Cards */}
       {viewMode === 'cards' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {matrixData.map((lab) => {
@@ -234,7 +234,7 @@ export default function PlanHealthMatrix({
           })}
         </div>
       ) : (
-        /* VIEW 2: Cadence Matrix Table */
+        /* VIEW 2: Cadence Overview Table */
         <div className="overflow-x-auto border border-zinc-200 dark:border-zinc-800 rounded-xl">
           <table className="w-full text-left text-xs border-collapse">
             <thead>

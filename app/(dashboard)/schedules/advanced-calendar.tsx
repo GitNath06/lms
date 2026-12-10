@@ -405,6 +405,22 @@ export default function AdvancedCalendar({
     currentUser?.role === 'lab_incharge' ||
     currentUser?.role === 'hod'
 
+  if (!mounted) {
+    return (
+      <div className="flex flex-col h-full w-full bg-white/95 dark:bg-zinc-950/95 border border-zinc-200 dark:border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-pulse">
+        <div className="h-9 w-full rounded-lg bg-zinc-100 dark:bg-zinc-800/80" />
+        <div className="grid grid-cols-6 gap-2.5 flex-1">
+          {Array.from({ length: 18 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-lg bg-zinc-100/80 dark:bg-zinc-800/50 min-h-[72px]"
+            />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col h-full w-full bg-white/95 dark:bg-zinc-950/95 border border-zinc-200 dark:border-zinc-800/90 rounded-2xl shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06)] overflow-hidden select-none relative backdrop-blur-xl">
       {/* 🌌 Dynamic Ambient Aurora Glow Blobs Layer */}
@@ -698,6 +714,7 @@ export default function AdvancedCalendar({
               const dayDateInfo = weekDates.find((w) => w.dayKey === day.id)
               const rawDaySchedules = filteredRoutine.filter((s) => {
                 if (s.dayKey !== day.id) return false
+                if (s.status === 'rejected') return false
                 if (s.specificDate) {
                   return s.specificDate === dayDateInfo?.dateStr
                 }
