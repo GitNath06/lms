@@ -37,7 +37,12 @@ function getClaimSecret(): string {
     (process.env.NODE_ENV === 'test' ? 'test-claim-salt-for-automated-tests' : null)
 
   if (!secret) {
-    return 'labsync-fallback-secure-signing-key-2026'
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        '[Security] Missing signing secret for session claims in production. Configure SESSION_CLAIM_SECRET or SUPABASE_SERVICE_ROLE_KEY.'
+      )
+    }
+    return 'labsync-dev-only-signing-key-2026'
   }
   return secret
 }
@@ -177,8 +182,13 @@ export async function verifySessionClaim(
       return null
     }
 
-    // Required fields check
-    if (!payload.uid || !payload.role || !payload.approvalStatus) {
+   // Required fields & active/approved status check
+    if (
+      !payload.uid ||
+      !payload.role ||
+      payload.approvalStatus !== 'approved' ||
+      payload.isActive === false
+    ) {
       return null
     }
 

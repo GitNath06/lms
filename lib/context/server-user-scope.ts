@@ -17,7 +17,9 @@ export type { UserScopeContext }
  */
 export const getServerUserScope = cache(async (): Promise<UserScopeContext> => {
   // If running in automated tests with LABSYNC_TEST_RUNNER, provide an approved test scope
-  if (process.env.LABSYNC_TEST_RUNNER === 'true' && !process.env.NEXT_RUNTIME) {
+  if (process.env.NODE_ENV !== 'production' &&
+  process.env.LABSYNC_TEST_RUNNER === 'true' &&
+  !process.env.NEXT_RUNTIME) {
     const testProfile = {
       id: '00000000-0000-0000-0000-000000000001',
       email: 'test-admin@labsync.local',
@@ -44,7 +46,14 @@ export const getServerUserScope = cache(async (): Promise<UserScopeContext> => {
     const claimCookie = cookieStore.get(SESSION_CLAIM_COOKIE_NAME)?.value
     if (claimCookie) {
       const verified = await verifySessionClaim(claimCookie)
-      if (verified && verified.uid && verified.approvalStatus === 'approved') {
+      const hasAuthCookie = cookieStore
+        .getAll()
+        .some((c) => c.name.startsWith('sb-') && c.name.includes('-auth-token'))
+      if (hasAuthCookie &&
+        verified &&
+        verified.uid &&
+        verified.approvalStatus === 'approved' &&
+        verified.isActive !== false) {
         const isPrivileged = verified.role === 'super_admin' || verified.role === 'hod' || verified.role === 'lab_incharge'
         const teacherProfile = verified.role === 'teacher' ? {
           teacherId: verified.teacherId || verified.uid,

@@ -47,6 +47,9 @@ function extractSupabaseAuthSub(request: NextRequest): string | null {
     while (base64Payload.length % 4) base64Payload += '='
     const payloadStr = atob(base64Payload)
     const payload = JSON.parse(payloadStr)
+    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return null
+    }
     return payload?.sub || null
   } catch {
     return null
@@ -199,13 +202,17 @@ export async function proxy(request: NextRequest) {
       // Check if user is deactivated
       if (!isActive) {
         const redirectUrl = new URL('/login?error=account_deactivated', request.url)
-        return NextResponse.redirect(redirectUrl)
+        const redirectRes = NextResponse.redirect(redirectUrl)
+        redirectRes.cookies.delete(SESSION_CLAIM_COOKIE_NAME)
+        return redirectRes
       }
 
       // Check if user is rejected
       if (approvalStatus === 'rejected') {
         const redirectUrl = new URL('/login?error=account_rejected', request.url)
-        return NextResponse.redirect(redirectUrl)
+        const redirectRes = NextResponse.redirect(redirectUrl)
+        redirectRes.cookies.delete(SESSION_CLAIM_COOKIE_NAME)
+        return redirectRes
       }
 
       // Check Super Admin route protection
