@@ -671,13 +671,28 @@ export async function getNotifications(role?: 'super_admin' | 'lab_incharge' | '
 }
 
 export async function markNotificationRead(id: string): Promise<{ success: boolean }> {
+  const scope = await getServerUserScope()
+  if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+    return { success: false }
+  }
+
+  const isSuperAdmin = scope.role === 'super_admin'
   const store = getNotifStore()
-  const idx = store.findIndex((n) => n.id === id)
+  const idx = store.findIndex(
+    (n) => n.id === id && (isSuperAdmin || n.target_role === scope.role || n.target_role === 'all')
+  )
   if (idx !== -1) store[idx].is_read = true
 
   try {
     const pool = getPgPool()
-    await pool.query(`UPDATE public.lab_notifications SET is_read = true WHERE id = $1;`, [id])
+    if (isSuperAdmin) {
+      await pool.query(`UPDATE public.lab_notifications SET is_read = true WHERE id = $1;`, [id])
+    } else {
+      await pool.query(
+        `UPDATE public.lab_notifications SET is_read = true WHERE id = $1 AND (target_role = $2 OR target_role = 'all');`,
+        [id, scope.role]
+      )
+    }
   } catch (e) {
     console.warn('Error marking notification read in pg pool:', e)
   }
@@ -685,41 +700,39 @@ export async function markNotificationRead(id: string): Promise<{ success: boole
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient()
-      await (supabase.from('lab_notifications') as any).update({ is_read: true }).eq('id', id)
-    } catch (e) { }
+      let query = (supabase.from('lab_notifications') as any).update({ is_read: true }).eq('id', id)
+      if (!isSuperAdmin) {
+        query = query.in('target_role', [scope.role, 'all'])
+      }
+      await query
+    } catch { }
   }
 
   return { success: true }
 }
 
 export async function markAllNotificationsRead(role?: string): Promise<{ success: boolean }> {
-  let effectiveRole = role
-  if (!effectiveRole) {
-    try {
-      const scope = await getServerUserScope()
-      if (scope.role) effectiveRole = scope.role
-    } catch { }
+  const scope = await getServerUserScope()
+  if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+    return { success: false }
   }
+
+  // Only super_admin may target another role; all other staff are strictly scoped to their own role
+  const effectiveRole = scope.role === 'super_admin' && role ? role : scope.role
 
   const store = getNotifStore()
   store.forEach((n) => {
-    if (!effectiveRole || n.target_role === effectiveRole || n.target_role === 'all') {
+    if (n.target_role === effectiveRole || n.target_role === 'all') {
       n.is_read = true
     }
   })
 
   try {
     const pool = getPgPool()
-    if (effectiveRole) {
-      await pool.query(
-        `UPDATE public.lab_notifications SET is_read = true WHERE is_read = false AND (target_role = $1 OR target_role = 'all');`,
-        [effectiveRole]
-      )
-    } else {
-      await pool.query(
-        `UPDATE public.lab_notifications SET is_read = true WHERE is_read = false AND target_role = 'all';`
-      )
-    }
+    await pool.query(
+      `UPDATE public.lab_notifications SET is_read = true WHERE is_read = false AND (target_role = $1 OR target_role = 'all');`,
+      [effectiveRole]
+    )
   } catch (e) {
     console.warn('Error marking all notifications read in pg pool:', e)
   }
@@ -728,15 +741,19 @@ export async function markAllNotificationsRead(role?: string): Promise<{ success
 }
 
 export async function clearReadNotifications(role?: string): Promise<{ success: boolean; count: number }> {
+  const scope = await getServerUserScope()
+  if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+    return { success: false, count: 0 }
+  }
+
+  const effectiveRole = scope.role === 'super_admin' && role ? role : scope.role
+
   try {
     const pool = getPgPool()
-    let q = 'DELETE FROM public.lab_notifications WHERE is_read = true'
-    const params: any[] = []
-    if (role) {
-      q += ' AND (target_role = $1 OR target_role = \'all\')'
-      params.push(role)
-    }
-    const res = await pool.query(q, params)
+    const res = await pool.query(
+      `DELETE FROM public.lab_notifications WHERE is_read = true AND (target_role = $1 OR target_role = 'all');`,
+      [effectiveRole]
+    )
     return { success: true, count: res.rowCount || 0 }
   } catch (e) {
     console.warn('Error clearing read notifications in pg pool:', e)

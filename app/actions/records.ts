@@ -174,7 +174,7 @@ export async function getPrintSelectionSessionAction(token: string): Promise<{
 async function getCurrentUserContext() {
   const scope = await getServerUserScope()
   return {
-    userId: scope.userId || 'local-admin',
+    userId: scope.userId || '',
     role: scope.role,
     fullName: scope.fullName,
     isPrivileged: scope.isPrivileged,
@@ -1371,6 +1371,24 @@ export async function reportIncidentRecord(payload: {
 }): Promise<{ success: boolean; incidentId?: string; error?: string }> {
   try {
     const userCtx = await getCurrentUserContext()
+    const scope = userCtx.userScope
+
+    if (!scope.userId || scope.isPending || scope.approvalStatus !== 'approved') {
+      return { success: false, error: 'Unauthorized: Approved staff session required to report incidents.' }
+    }
+
+    const cleanLabId = (payload.lab_id || '').trim()
+    if (!cleanLabId) {
+      return { success: false, error: 'Laboratory identifier is required.' }
+    }
+
+    if (
+      !scope.isPrivileged &&
+      scope.assignedLabIds.length > 0 &&
+      !scope.assignedLabIds.includes(cleanLabId)
+    ) {
+      return { success: false, error: 'Unauthorized: You are not assigned to this laboratory.' }
+    }
 
     // Validate quantity >= 1
     const qty = Math.max(1, parseInt(String(payload.quantity), 10) || 1)
