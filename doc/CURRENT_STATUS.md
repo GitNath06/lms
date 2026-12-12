@@ -45,3 +45,15 @@ All 4 pillars of the Prototype-to-Production Master Blueprint and the system-wid
   - Objective: Prototype and elevate visual layouts using Google Stitch (`stitch.google.com`) and port modern tokens back into this Next.js 16 / Tailwind CSS codebase.
 - **Production Deployment & Handover**:
   - Live deployment validation, environment configuration, and instructor training.
+
+## 2026-12-12 — Tasks 110–114 Milestone Sync
+
+- **Completed Tasks**:
+  - **TASK-110**: Pre-merge production security audit (`SECURITY-REVIEW.md`), ESLint rules, session claim secret checks, and incident/record RBAC enforcement.
+  - **TASK-111**: Terminal agent action hardening, installer download validation, and `Uninstall-LabTerminal.bat`.
+  - **TASK-112**: Web Push notifications (`lib/push/web-push-server.ts`, `public/sw.js`), targeted notifications, live staff presence tracker, and realtime schedule/calendar hardening.
+  - **TASK-113**: Routine table redesign, schedule-change acknowledgement modal, notification endpoints, and incident/fault category hardening.
+  - **TASK-114**: Standalone `/print/*` route extraction, Print Studio v2 upgrade across all 6 print views, and CSV/XLSX export hardening.
+- **Immediate Next Steps**:
+  - Final visual check of A4 print output across `/print/records`, `/print/incidents`, maintenance, daily log, schedule, and seating chart views.
+  - Commit `TASK-113` and `TASK-114` changes together with updated `doc/` tracking files.

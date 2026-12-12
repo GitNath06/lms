@@ -103,3 +103,9 @@ This directory contains sequentially numbered task execution logs for the LMR (L
 
 
 
+
+- **Task 110**: `2026-12-10-task-110-production-security-audit-and-rbac-hardening.md` ? Pre-merge security audit, ESLint rules, session claim secret checks, and incident/record RBAC enforcement.
+- **Task 111**: `2026-12-10-task-111-terminal-installer-hardening-and-uninstaller.md` ? Hardened terminal server actions, installer download validation, and added `Uninstall-LabTerminal.bat`.
+- **Task 112**: `2026-12-11-task-112-web-push-staff-presence-and-realtime-notifications.md` ? Web Push notifications, targeted notification routing, live staff presence tracker, and realtime schedule hardening.
+- **Task 113**: `2026-12-12-task-113-routine-table-redesign-and-schedule-grid-polish.md` ? Routine table redesign, slot card hierarchy, and timetable grid scannability refinements.
+- **Task 114**: `2026-12-12-task-114-print-studio-v2-interactive-layout-and-column-controls.md` ? Print Studio v2 upgrade with live A4 page estimation, hover-stabilized column toolbars, column resizing, cell overflow containment, and left-margin row exclusion gutter.
