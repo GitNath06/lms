@@ -11,8 +11,12 @@ import { formatToNepaliMiti } from '@/lib/nepali-date'
 
 function escapeCsvCell(val: any): string {
   if (val === null || val === undefined) return '""'
-  const str = String(val).replace(/"/g, '""')
-  return `"${str}"`
+  let str = String(val)
+  const trimmed = str.trimStart()
+  if (/^[=+@-]/.test(trimmed) && !/^[-+]?\d+(\.\d+)?%?$/.test(trimmed)) {
+    str = `'${str}`
+  }
+  return `"${str.replace(/"/g, '""')}"`
 }
 
 interface CsvColDef<T> {

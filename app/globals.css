@@ -79,8 +79,8 @@
 html, body {
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
-  max-width: 100vw;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 /* Mobile Bottom Dock Safe Clearance Utility */
@@ -138,6 +138,17 @@ body {
 
 .dark ::-webkit-scrollbar-thumb:hover {
   background-color: rgba(203, 213, 225, 0.5);
+}
+
+/* Hide scrollbars cleanly where requested */
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 ::selection {
@@ -713,18 +724,16 @@ body {
 /* Strict Print Shield: Clean black ink on white paper, no toner waste */
 @media print {
   @page {
-    size: A4 landscape;
     margin: 6mm 8mm;
   }
 
-  /* Unconstrain viewport wrapper containers so pagination flows naturally across pages */
   html,
   body {
     height: auto !important;
-    min-height: 100% !important;
+    min-height: 0 !important;
     overflow: visible !important;
     background: #ffffff !important;
-    color: #000000 !important;
+    color: #09090b !important;
     color-scheme: light !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -732,53 +741,64 @@ body {
 
   .h-screen,
   [class*="h-screen"],
+  [class*="h-[calc("],
   .overflow-hidden,
   .overflow-y-auto,
+  .overflow-x-auto,
+  .overflow-auto,
   main {
     height: auto !important;
-    overflow: visible !important;
     max-height: none !important;
+    overflow: visible !important;
   }
 
-  /* Explicit light theme forcing during print: neutralize dark mode completely */
+  /* High-specificity Dark Mode neutralization */
   :root,
   .dark,
   html.dark {
     --bg-canvas: #ffffff !important;
     --background: #ffffff !important;
     --surface-1: #ffffff !important;
-    --surface-2: #ffffff !important;
-    --surface-3: #ffffff !important;
-    --foreground: #000000 !important;
+    --surface-2: #f8fafc !important;
+    --surface-3: #f1f5f9 !important;
+    --foreground: #09090b !important;
+    --color-surface-elevated: #ffffff !important;
+    --color-surface-sunken: #f8fafc !important;
+    --color-border: #cbd5e1 !important;
+    --color-text-main: #09090b !important;
+    --color-text-sub: #334155 !important;
+    --color-text-muted: #475569 !important;
     color-scheme: light !important;
   }
 
-  html,
-  body,
-  main,
-  .bg-canvas,
-  [class*="bg-canvas"],
-  .dark,
-  .dark body,
-  .dark main,
-  .dark [class*="bg-canvas"],
-  .dark div {
+  html.dark body,
+  html.dark main,
+  html.dark .bg-canvas,
+  html.dark [class*="bg-canvas"] {
     background: #ffffff !important;
     background-color: #ffffff !important;
-    color: #000000 !important;
-    box-shadow: none !important;
+    color: #09090b !important;
+  }
+
+  html.dark [class*="dark:text-"] {
+    color: #09090b !important;
+  }
+
+  html.dark [class*="dark:bg-"] {
+    background-color: #ffffff !important;
+    background-image: none !important;
+  }
+
+  html.dark [class*="dark:border-"] {
+    border-color: #cbd5e1 !important;
   }
 
   main {
     padding: 0 !important;
     margin: 0 !important;
     border: none !important;
-    height: auto !important;
-    overflow: visible !important;
-    max-height: none !important;
   }
 
-  /* Table Pagination & Row-Splitting Prevention */
   thead {
     display: table-header-group !important;
   }
@@ -794,7 +814,6 @@ body {
     page-break-inside: avoid !important;
   }
 
-  /* Universal dense table print formatting */
   .print-dense-table th,
   .print-dense-table td {
     padding-top: 2.5px !important;
@@ -813,12 +832,21 @@ body {
   aside,
   nav {
     background: #ffffff !important;
-    color: #000000 !important;
-    border-color: #d1d5db !important;
+    color: #09090b !important;
+    border-color: #cbd5e1 !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
 }
 
-
+/* Hand root scrolling directly back to window/touchpad on /print/* pages */
+@media screen {
+  html:has([data-print-root]),
+  body:has([data-print-root]) {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+    height: auto !important;
+    min-height: 100vh !important;
+  }
+}

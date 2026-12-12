@@ -3,6 +3,9 @@
 import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
+import { Columns3,
+  FileText, EyeOff, Eye, Minus, Plus } from 'lucide-react'
+import type { PrintStudioController } from '@/hooks/use-print-studio'
 import {
   Printer,
   ArrowLeft,
@@ -72,6 +75,7 @@ export interface PrintLayoutProps {
   subHeaderBanner?: React.ReactNode
 
   // Main domain-specific records / table content
+  studio?: PrintStudioController
   children: React.ReactNode
 
   // Audit Footnotes Annex
@@ -110,6 +114,7 @@ export default function PrintLayout({
   headerAcademicYear,
   metadataGrid,
   subHeaderBanner,
+  studio,
   children,
   footnotes,
   signatories,
@@ -154,6 +159,17 @@ export default function PrintLayout({
   // Dual orientation switch
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(defaultOrientation)
 
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.overflow = ''
+      document.documentElement.style.overflowY = ''
+      document.documentElement.style.height = ''
+      document.body.style.overflow = ''
+      document.body.style.overflowY = ''
+      document.body.style.height = ''
+    }
+  }, [])
+
   // Configurable Signatories State
   const [selectedSignatoryKeys, setSelectedSignatoryKeys] = useState<SignatoryRoleKey[]>(() => {
     if (hideSignatories) return []
@@ -175,6 +191,22 @@ export default function PrintLayout({
     ? signatories
     : selectedSignatoryKeys.map((k) => STANDARD_SIGNATORIES[k])
 
+  const sheetRef = React.useRef<HTMLDivElement | null>(null)
+  const [estimatedPages, setEstimatedPages] = React.useState<number>(1)
+
+  React.useEffect(() => {
+    const el = sheetRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const pageCapacityPx = orientation === 'portrait' ? 1055 : 735
+    const compute = () => {
+      const h = el.scrollHeight
+      setEstimatedPages(Math.max(1, Math.ceil(h / pageCapacityPx)))
+    }
+    compute()
+    const obs = new ResizeObserver(compute)
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [orientation, activeDensity, studio?.fontScale, studio?.visibleColumnIds.length, studio?.excludedRowIds.length])
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-28 md:pb-16 font-sans print:p-0 print:m-0 print:max-w-none print:w-full print:space-y-0">
       {/* Universal Dynamic Print CSS for Orientation & Register Density */}
@@ -260,199 +292,350 @@ export default function PrintLayout({
       />
 
       {/* Interactive Controls Bar (Hidden during window.print()) */}
-      <div className="bg-white dark:bg-zinc-900 p-5 rounded-2xl border border-zinc-200/90 dark:border-zinc-800 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4 print:hidden backdrop-blur-md">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40">
+      <div className="bg-white text-zinc-900 rounded-2xl border border-zinc-200/90 shadow-sm overflow-hidden print:hidden">
+        {/* Top Row: Document Title & Primary Actions */}
+        <div className="p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-zinc-100">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0">
               <Icon className="h-5 w-5" />
             </div>
-            <h1 className="text-lg font-bold font-heading text-zinc-900 dark:text-zinc-50 tracking-tight">
-              {title}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-bold font-heading text-zinc-900 tracking-tight leading-snug">
+                {title}
+              </h1>
+              <p className="text-xs text-zinc-500 mt-0.5 leading-relaxed">
+                {subtitle}
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-subtext text-zinc-500 dark:text-slate-300 mt-0.5">
-            {subtitle}
-          </p>
+
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+            <Link
+              href={backHref}
+              className="h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border border-zinc-200 transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span>{backLabel}</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className={`h-9 px-4 rounded-xl text-white text-xs font-mono font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 shadow-xs cursor-pointer transition-colors ${printButtonColorClass}`}
+            >
+              <Printer className="h-4 w-4 shrink-0" />
+              <span>{printButtonLabel}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Orientation Switcher */}
-          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700/60">
-            <button
-              type="button"
-              onClick={() => setOrientation('landscape')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                orientation === 'landscape'
-                  ? 'bg-white dark:bg-zinc-700 text-zinc-950 dark:text-white shadow-xs font-semibold'
-                  : 'text-zinc-600 dark:text-slate-300 hover:text-zinc-950 dark:hover:text-white'
-              }`}
-              title="A4 Landscape Orientation"
-            >
-              Landscape
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrientation('portrait')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                orientation === 'portrait'
-                  ? 'bg-white dark:bg-zinc-700 text-zinc-950 dark:text-white shadow-xs font-semibold'
-                  : 'text-zinc-600 dark:text-slate-300 hover:text-zinc-950 dark:hover:text-white'
-              }`}
-              title="A4 Portrait Orientation"
-            >
-              Portrait
-            </button>
-          </div>
-
-          {/* Density Mode Switcher */}
-          {showDensityToggle && (
-            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-xl border border-zinc-200 dark:border-zinc-700/60">
+        {/* Bottom Row: Sheet Layout & Signatory Options */}
+        <div className="px-4 py-2.5 sm:px-5 bg-zinc-50/80 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Orientation Switcher */}
+            <div className="flex items-center gap-1 bg-zinc-200/70 p-1 rounded-xl border border-zinc-200">
               <button
                 type="button"
-                onClick={() => handleDensityChange('detailed')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                  activeDensity === 'detailed'
-                    ? 'bg-white dark:bg-zinc-700 text-zinc-950 dark:text-white shadow-xs font-semibold'
-                    : 'text-zinc-600 dark:text-slate-300 hover:text-zinc-950 dark:hover:text-white'
+                onClick={() => setOrientation('landscape')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  orientation === 'landscape'
+                    ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
+                title="A4 Landscape Orientation"
               >
-                Detailed (Audit)
+                Landscape
               </button>
               <button
                 type="button"
-                onClick={() => handleDensityChange('compact')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                  activeDensity === 'compact'
-                    ? 'bg-white dark:bg-zinc-700 text-zinc-950 dark:text-white shadow-xs font-semibold'
-                    : 'text-zinc-600 dark:text-slate-300 hover:text-zinc-950 dark:hover:text-white'
+                onClick={() => setOrientation('portrait')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                  orientation === 'portrait'
+                    ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                    : 'text-zinc-600 hover:text-zinc-900'
                 }`}
+                title="A4 Portrait Orientation"
               >
-                Compact Ledger
+                Portrait
+              </button>
+            </div>
+
+            {/* Density Mode Switcher */}
+            {showDensityToggle && (
+              <div className="flex items-center gap-1 bg-zinc-200/70 p-1 rounded-xl border border-zinc-200">
+                <button
+                  type="button"
+                  onClick={() => handleDensityChange('detailed')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    activeDensity === 'detailed'
+                      ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  Detailed (Audit)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDensityChange('compact')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    activeDensity === 'compact'
+                      ? 'bg-white text-zinc-950 shadow-xs font-semibold'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  Compact Ledger
+                </button>
+              </div>
+            )}
+                    {/* Studio Column Selector Popover */}
+          {studio && (
+            <PopoverPrimitive.Root>
+              <PopoverPrimitive.Trigger asChild>
+                <button
+                  type="button"
+                  className="h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-200 shadow-2xs transition-colors"
+                  title="Choose which columns appear on the printed A4 sheet"
+                >
+                  <Columns3 className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <span>
+                    Columns ({studio.visibleColumnIds.length}/{studio.columns.length})
+                  </span>
+                </button>
+              </PopoverPrimitive.Trigger>
+              <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                  align="start"
+                  sideOffset={6}
+                  className="z-50 w-64 p-3.5 bg-white text-zinc-900 border border-zinc-200 rounded-2xl shadow-xl space-y-2.5 text-xs font-sans animate-in fade-in zoom-in-95"
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
+                    <span className="font-bold text-zinc-900 font-heading">Visible Columns</span>
+                    <button
+                      type="button"
+                      onClick={studio.showAllColumns}
+                      className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                    >
+                      Show All
+                    </button>
+                  </div>
+                  <div className="space-y-1 max-h-60 overflow-y-auto">
+                    {studio.columns.map((col) => {
+                      const checked = studio.visibleColumnIds.includes(col.id)
+                      const disabled = Boolean(col.locked) || (checked && studio.visibleColumnIds.length <= 2)
+                      return (
+                        <label
+                          key={col.id}
+                          className={`flex items-center justify-between gap-2 p-1.5 rounded-lg ${
+                            disabled ? 'opacity-60 cursor-not-allowed' : 'hover:bg-zinc-50 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabled}
+                              onChange={() => studio.toggleColumn(col.id)}
+                              className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span className="truncate font-medium text-zinc-800">{col.label}</span>
+                          </div>
+                          {checked && (
+                            <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                              {Math.round(studio.effectiveWidths[col.id] ?? col.widthPercent)}%
+                            </span>
+                          )}
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <p className="text-[10px] text-zinc-500 pt-1.5 border-t border-zinc-100 leading-relaxed">
+                    Tip: Drag any column border directly on the sheet below to resize widths like Excel.
+                  </p>
+                </PopoverPrimitive.Content>
+              </PopoverPrimitive.Portal>
+            </PopoverPrimitive.Root>
+          )}
+
+          {/* Print Typography Scale Stepper */}
+          {studio && (
+            <div
+              className="h-8 px-1.5 rounded-xl bg-white border border-zinc-200 inline-flex items-center gap-1 shadow-2xs"
+              title="Calibrate print text density to fit rows cleanly onto A4 pages"
+            >
+              <button
+                type="button"
+                onClick={() => studio.setFontScale(studio.fontScale - 5)}
+                disabled={studio.fontScale <= 85}
+                className="h-6 w-6 rounded-lg inline-flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 cursor-pointer"
+                aria-label="Decrease print text scale"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <span className="px-1.5 font-mono text-[11px] font-bold text-zinc-800 select-none">
+                {studio.fontScale}%
+              </span>
+              <button
+                type="button"
+                onClick={() => studio.setFontScale(studio.fontScale + 5)}
+                disabled={studio.fontScale >= 115}
+                className="h-6 w-6 rounded-lg inline-flex items-center justify-center text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 cursor-pointer"
+                aria-label="Increase print text scale"
+              >
+                <Plus className="h-3 w-3" />
               </button>
             </div>
           )}
+
+          {/* Live A4 Page Count Indicator */}
+          <div
+            className="h-8 px-2.5 rounded-xl bg-white border border-zinc-200 inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-zinc-700 shadow-2xs select-none"
+            title="Estimated A4 pages based on current orientation, visible rows, and text scale"
+          >
+            <FileText className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+            <span>
+              ~{estimatedPages} A4 {estimatedPages === 1 ? 'Page' : 'Pages'}
+            </span>
+          </div>
+
+          {/* Excluded Rows Counter & Preview Toggle */}
+          {studio && studio.excludedRowIds.length > 0 && (
+            <div className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-xl px-2.5 h-8 text-xs">
+              <button
+                type="button"
+                onClick={() => studio.setHideExcludedOnScreen(!studio.hideExcludedOnScreen)}
+                className="inline-flex items-center gap-1.5 font-semibold text-amber-800 hover:text-amber-950 cursor-pointer"
+                title="Toggle visibility of excluded rows in on-screen preview"
+              >
+                {studio.hideExcludedOnScreen ? (
+                  <Eye className="h-3.5 w-3.5 text-amber-700" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5 text-amber-700" />
+                )}
+                <span>{studio.excludedRowIds.length} excluded</span>
+              </button>
+              <span className="text-amber-300 mx-0.5">|</span>
+              <button
+                type="button"
+                onClick={studio.restoreAllRows}
+                className="font-mono text-[11px] font-bold text-amber-700 hover:text-amber-950 underline cursor-pointer"
+              >
+                Restore
+              </button>
+            </div>
+          )}
+
+          {/* One-Click Reset Studio Layout */}
+          {studio && studio.isCustomized && (
+            <button
+              type="button"
+              onClick={studio.resetLayout}
+              className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+              title="Reset column widths, hidden columns, scale, and excluded rows to default"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>Reset Layout</span>
+            </button>
+          )}
+
+          </div>
 
           {/* Signatories Configurator Popover */}
           {!hideSignatories && (
-          <PopoverPrimitive.Root open={isSignatoryMenuOpen} onOpenChange={setIsSignatoryMenuOpen}>
-            <PopoverPrimitive.Trigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 px-3 text-xs gap-1.5 rounded-xl cursor-pointer border-zinc-200 dark:border-zinc-700"
-              >
-                <Shield className="h-3.5 w-3.5 text-indigo-500" />
-                <span>Signatures ({selectedSignatoryKeys.length})</span>
-              </Button>
-            </PopoverPrimitive.Trigger>
-            <PopoverPrimitive.Portal>
-              <PopoverPrimitive.Content
-                align="end"
-                sideOffset={6}
-                className="z-50 w-72 p-3.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-xl space-y-3 text-xs font-sans animate-in fade-in zoom-in-95"
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-zinc-100 dark:border-zinc-800">
-                  <div className="flex items-center gap-1.5">
-                    <Shield className="h-4 w-4 text-indigo-500" />
-                    <span className="font-bold text-zinc-900 dark:text-white font-heading">
-                      Signatory Blocks
-                    </span>
+            <PopoverPrimitive.Root open={isSignatoryMenuOpen} onOpenChange={setIsSignatoryMenuOpen}>
+              <PopoverPrimitive.Trigger asChild>
+                <button
+                  type="button"
+                  className="h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-200 shadow-2xs transition-colors"
+                >
+                  <Shield className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <span>Signatures ({selectedSignatoryKeys.length})</span>
+                </button>
+              </PopoverPrimitive.Trigger>
+              <PopoverPrimitive.Portal>
+                <PopoverPrimitive.Content
+                  align="end"
+                  sideOffset={6}
+                  className="z-50 w-72 p-3.5 bg-white text-zinc-900 border border-zinc-200 rounded-2xl shadow-xl space-y-3 text-xs font-sans animate-in fade-in zoom-in-95"
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-zinc-100">
+                    <div className="flex items-center gap-1.5">
+                      <Shield className="h-4 w-4 text-indigo-600" />
+                      <span className="font-bold text-zinc-900 font-heading">
+                        Signatory Blocks
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-400">School Sign-Off</span>
                   </div>
-                  <span className="text-[10px] font-mono text-zinc-400">School Sign-Off</span>
-                </div>
 
-                {/* Checkbox Options */}
-                <div className="space-y-1.5">
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 cursor-pointer text-zinc-800 dark:text-zinc-200">
-                    <input
-                      type="checkbox"
-                      checked={selectedSignatoryKeys.includes('teacher')}
-                      onChange={() => toggleSignatory('teacher')}
-                      className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Subject Teacher / Instructor</span>
-                  </label>
+                  <div className="space-y-1.5">
+                    <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 cursor-pointer text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={selectedSignatoryKeys.includes('teacher')}
+                        onChange={() => toggleSignatory('teacher')}
+                        className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Subject Teacher / Instructor</span>
+                    </label>
 
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 cursor-pointer text-zinc-800 dark:text-zinc-200">
-                    <input
-                      type="checkbox"
-                      checked={selectedSignatoryKeys.includes('incharge')}
-                      onChange={() => toggleSignatory('incharge')}
-                      className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Laboratory In-Charge</span>
-                  </label>
+                    <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 cursor-pointer text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={selectedSignatoryKeys.includes('incharge')}
+                        onChange={() => toggleSignatory('incharge')}
+                        className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Laboratory In-Charge</span>
+                    </label>
 
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 cursor-pointer text-zinc-800 dark:text-zinc-200">
-                    <input
-                      type="checkbox"
-                      checked={selectedSignatoryKeys.includes('hod')}
-                      onChange={() => toggleSignatory('hod')}
-                      className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Head of Department (HOD)</span>
-                  </label>
+                    <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 cursor-pointer text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={selectedSignatoryKeys.includes('hod')}
+                        onChange={() => toggleSignatory('hod')}
+                        className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Head of Department (HOD)</span>
+                    </label>
 
-                  <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 cursor-pointer text-zinc-800 dark:text-zinc-200">
-                    <input
-                      type="checkbox"
-                      checked={selectedSignatoryKeys.includes('principal')}
-                      onChange={() => toggleSignatory('principal')}
-                      className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Campus Chief / Principal</span>
-                  </label>
-                </div>
+                    <label className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-zinc-50 cursor-pointer text-zinc-800">
+                      <input
+                        type="checkbox"
+                        checked={selectedSignatoryKeys.includes('principal')}
+                        onChange={() => toggleSignatory('principal')}
+                        className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Campus Chief / Principal</span>
+                    </label>
+                  </div>
 
-                {/* Preset shortcuts */}
-                <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-1 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSignatoryKeys(['teacher', 'incharge', 'hod', 'principal'])
-                    }}
-                    className="px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 cursor-pointer font-medium"
-                  >
-                    All 4 (Complete)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSignatoryKeys(['incharge', 'hod'])
-                    }}
-                    className="px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 cursor-pointer font-medium"
-                  >
-                    2-Tier (Default)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSignatoryKeys([])
-                    }}
-                    className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 cursor-pointer font-medium"
-                  >
-                    None (Draft)
-                  </button>
-                </div>
-              </PopoverPrimitive.Content>
-            </PopoverPrimitive.Portal>
-          </PopoverPrimitive.Root>
+                  <div className="pt-2 border-t border-zinc-100 flex items-center justify-between gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSignatoryKeys(['teacher', 'incharge', 'hod', 'principal'])}
+                      className="px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-700 cursor-pointer font-medium"
+                    >
+                      All 4 (Complete)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSignatoryKeys(['incharge', 'hod'])}
+                      className="px-2 py-1 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-700 cursor-pointer font-medium"
+                    >
+                      2-Tier (Default)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSignatoryKeys([])}
+                      className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer font-medium"
+                    >
+                      None (Draft)
+                    </button>
+                  </div>
+                </PopoverPrimitive.Content>
+              </PopoverPrimitive.Portal>
+            </PopoverPrimitive.Root>
           )}
-
-          <Link href={backHref}>
-            <Button variant="outline" size="sm" className="h-9 px-3 text-xs gap-1.5 rounded-xl cursor-pointer">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{backLabel}</span>
-            </Button>
-          </Link>
-
-          <Button
-            onClick={() => window.print()}
-            className={`h-9 px-4 rounded-xl text-white text-xs font-mono font-bold shadow-xs gap-2 cursor-pointer ${printButtonColorClass}`}
-          >
-            <Printer className="h-4 w-4" />
-            <span>{printButtonLabel}</span>
-          </Button>
         </div>
       </div>
 
@@ -460,10 +643,16 @@ export default function PrintLayout({
       {/* Printable Sheet Viewport Canvas (WYSIWYG on-screen dimensions matching A4) */}
       <div className="flex justify-center w-full overflow-x-auto pb-12 pt-2 print:p-0 print:m-0 print:overflow-visible">
         <div
-          className={`bg-white text-zinc-950 p-6 sm:p-8 rounded-xl shadow-2xl transition-all duration-300 print:p-0 print:shadow-none print:rounded-none border border-zinc-200/80 print:border-none ${
+          ref={sheetRef}
+          style={
+            studio && studio.fontScale !== 100
+              ? ({ zoom: studio.fontScale / 100 } as React.CSSProperties)
+              : undefined
+          }
+          className={`relative bg-white text-zinc-950 p-6 sm:p-8 rounded-xl shadow-2xl transition-all duration-300 print:p-0 print:shadow-none print:rounded-none border border-zinc-200/80 print:border-none ${
             orientation === 'portrait'
-              ? 'w-full max-w-[794px] min-h-[1122px]'
-              : 'w-full max-w-[1122px] min-h-[794px]'
+              ? 'w-full max-w-[794px] min-h-[1122px] print:max-w-none print:w-full print:min-h-0'
+              : 'w-full max-w-[1122px] min-h-[794px] print:max-w-none print:w-full print:min-h-0'
           } ${activeDensity === 'compact' ? 'print-mode-compact' : 'print-mode-detailed'} ${fontSerif ? 'font-serif' : 'font-sans'}`}
         >
           {/* Official Institutional Letterhead */}
@@ -487,7 +676,7 @@ export default function PrintLayout({
               {INSTITUTION_CONFIG.location}
             </p>
 
-            <div className="mt-2.5 inline-block px-4 py-1.5 bg-zinc-900 text-white text-[11px] font-mono font-bold uppercase tracking-widest rounded-sm print:bg-zinc-950 print:text-[8pt]">
+            <div className="mt-2.5 inline-block px-4 py-1.5 bg-zinc-900 text-white text-[11px] font-mono font-bold uppercase tracking-widest rounded-sm print:bg-white print:text-black print:border print:border-zinc-800 print:text-[8pt]">
               {documentTitleBadge}
             </div>
 
