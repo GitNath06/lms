@@ -44,7 +44,7 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
 
   const { now } = useLiveSchedule()
   const { routines, addSession, requestSlotBooking } = useRoutineState()
-  const { faculty: infraFaculty, labs: infraLabs } = useInfrastructureState()
+  const { faculty: infraFaculty, labs: infraLabs, periods: infraPeriods } = useInfrastructureState()
   const defaultBookingLab = infraLabs.find((lab) => lab.status === 'Operational')
   const defaultBookingLabCategory = defaultBookingLab?.type
     ? defaultBookingLab.type.replace(/_lab$/, '').replace(/_/g, ' ')
@@ -132,7 +132,7 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
   const isTeacher = currentUser?.role === 'teacher'
 
   return (
-    <div className="flex flex-col h-[calc(100vh-84px)] -m-4 md:-m-6 p-3 md:p-4 space-y-2.5 animate-in fade-in duration-300 select-none overflow-hidden print:p-0 print:m-0 print:h-auto print:overflow-visible print:bg-white print:text-black">
+    <div className="flex flex-col h-[calc(100dvh-146px)] md:h-[calc(100vh-84px)] -m-4 md:-m-6 px-1.5 pt-2 pb-1 md:p-4 space-y-2 md:space-y-2.5 animate-in fade-in duration-300 select-none overflow-hidden">
       {/* Universal Dynamic Print CSS for Timetable */}
       <style
         dangerouslySetInnerHTML={{
@@ -193,27 +193,50 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
         </div>
       </div>
 
-      {/* Sleek Command Toolbar: Lab Filter, Teacher Filter, Week Nav, Actions (Rigid Single Row) */}
-      <div className="flex items-center justify-between gap-2 bg-white/95 dark:bg-zinc-900/95 p-2 px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06)] backdrop-blur-md shrink-0 print:hidden overflow-x-auto no-scrollbar">
-        {/* Left Section: Title + Lab Switcher + Teacher Filter */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <div className="h-7 w-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center border border-indigo-200/60 dark:border-indigo-800/50 shadow-2xs shrink-0">
+      {/* Sleek Command Toolbar: Ultra-Compact 2-Row Mobile Layout + Rigid Desktop Row */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 bg-white/95 dark:bg-zinc-900/95 p-2 px-2.5 sm:px-3 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06)] backdrop-blur-md shrink-0 print:hidden">
+        {/* Top / Left Section */}
+        <div className="flex items-center justify-between lg:justify-start gap-2 w-full lg:w-auto">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="h-7 w-7 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center border border-zinc-200/80 dark:border-zinc-700/80 shrink-0">
               <Calendar className="h-3.5 w-3.5" />
             </div>
-            <div className="flex items-center gap-1.5">
-              <h2 className="text-xs sm:text-sm font-bold tracking-tight text-zinc-950 dark:text-white font-heading whitespace-nowrap">
-                Lab Timetable
-              </h2>
-              <span className="px-1.5 py-0.2 text-[9px] font-sans font-bold tabular-nums rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60 flex items-center gap-1 shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
-                2083
-              </span>
-            </div>
+            <h2 className="text-xs sm:text-sm font-bold tracking-tight text-zinc-950 dark:text-white font-heading whitespace-nowrap">
+              Lab Timetable
+            </h2>
+            <span className="px-1.5 py-0.2 text-[9px] font-sans font-bold tabular-nums rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 shrink-0">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+              2083
+            </span>
           </div>
 
-          {/* Segmented Lab Switcher */}
-          <div className="flex items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg text-xs font-sans border border-zinc-200/60 dark:border-zinc-700/60 shrink-0">
+          {/* Mobile-only: Lab Dropdown + Compact '+' Quick Book Button */}
+          <div className="flex lg:hidden items-center gap-1.5 shrink-0">
+            <select
+              suppressHydrationWarning
+              value={labFilter}
+              onChange={(e) => setLabFilter(e.target.value)}
+              className="h-7 px-2 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 focus:outline-none max-w-[115px] truncate"
+            >
+              <option value="all">All Labs</option>
+              {(mounted && infraLabs && infraLabs.length > 0 ? infraLabs : []).map((l: any) => (
+                <option key={l.id} value={l.id}>
+                  {l.name.replace(/\s+(Laboratory|Lab).*$/i, '')} Lab
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setIsAdhocOpen(true)}
+              title={isTeacher ? 'Request Slot' : 'Book Slot'}
+              className="h-7 w-7 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 hover:opacity-90 flex items-center justify-center shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+            </button>
+          </div>
+
+          {/* Desktop Segmented Lab Switcher */}
+          <div className="hidden lg:flex items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg text-xs font-sans border border-zinc-200/60 dark:border-zinc-700/60 shrink-0">
             <button
               type="button"
               onClick={() => setLabFilter('all')}
@@ -240,19 +263,19 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
                   onClick={() => setLabFilter(l.id)}
                   className={`px-2 py-1 rounded-md transition-all flex items-center gap-1 text-[11px] ${
                     isActive
-                      ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 font-semibold shadow-xs'
+                      ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white font-semibold shadow-xs'
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-indigo-500' : 'bg-zinc-400'}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-zinc-400'}`} />
                   <span>{shortName}</span>
                 </button>
               )
             })}
           </div>
 
-          {/* 1. Subject Teacher Filter */}
-          <div className="flex items-center gap-1 font-sans shrink-0">
+          {/* Desktop Subject Teacher Scope Filter */}
+          <div className="hidden lg:flex items-center gap-1 font-sans shrink-0">
             {isTeacher ? (
               <div className="flex items-center gap-0.5 p-0.5 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg text-xs border border-zinc-200/60 dark:border-zinc-700/60">
                 <button
@@ -260,10 +283,9 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
                   onClick={() => setTeacherFilter('my_sessions')}
                   className={`px-2 py-1 rounded-md transition-all flex items-center gap-1 font-semibold text-[11px] ${
                     teacherFilter === 'my_sessions'
-                      ? 'bg-indigo-600 text-white shadow-xs'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
                       : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
-                  title="Show only your assigned practical sessions"
                 >
                   <User className="h-3 w-3" />
                   <span>My Sessions</span>
@@ -276,57 +298,98 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
                       ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs'
                       : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
-                  title="Show all subject teachers"
                 >
-                  <span>All Teachers</span>
+                  <span>All</span>
                 </button>
               </div>
             ) : (
-              <div className="relative flex items-center">
-                <select
-                  suppressHydrationWarning
-                  value={teacherFilter}
-                  onChange={(e) => setTeacherFilter(e.target.value)}
-                  className="h-8 pl-3 pr-7 bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 rounded-lg text-xs text-zinc-800 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-sans cursor-pointer shadow-2xs max-w-[130px] sm:max-w-[145px] truncate"
-                >
-                  <option value="all">All Subject Teachers</option>
-                  {mounted &&
-                    teacherList.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                </select>
-              </div>
+              <select
+                suppressHydrationWarning
+                value={teacherFilter}
+                onChange={(e) => setTeacherFilter(e.target.value)}
+                className="h-8 pl-3 pr-7 bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/80 dark:border-zinc-700/80 rounded-lg text-xs text-zinc-800 dark:text-zinc-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-sans cursor-pointer shadow-2xs max-w-[145px] truncate"
+              >
+                <option value="all">All Subject Teachers</option>
+                {mounted &&
+                  teacherList.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+              </select>
             )}
           </div>
         </div>
 
-        {/* Right Section: Week Navigation & Action Buttons */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Week Navigation Controls (Rigid Fixed Width) */}
-          <div className="flex items-center bg-zinc-100/90 dark:bg-zinc-800/90 p-0.5 rounded-lg border border-zinc-200/70 dark:border-zinc-700/70 font-sans text-xs shrink-0">
+        {/* Row 2 on Mobile (Teacher Toggle + Date Adjuster side-by-side) / Right Section on Desktop */}
+        <div className="flex items-center justify-between lg:justify-end gap-2.5 w-full lg:w-auto">
+          {/* Mobile-only Half-Width Teacher Scope Filter */}
+          <div className="flex lg:hidden items-center shrink-0">
+            {isTeacher ? (
+              <div className="flex items-center gap-1 p-0.5 bg-zinc-100 dark:bg-zinc-800/90 rounded-lg border border-zinc-200/70 dark:border-zinc-700/70">
+                <button
+                  type="button"
+                  onClick={() => setTeacherFilter('my_sessions')}
+                  className={`px-2 py-1 rounded-md transition-all font-semibold text-[10px] whitespace-nowrap ${
+                    teacherFilter === 'my_sessions'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  My Sessions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeacherFilter('all')}
+                  className={`px-3.5 py-1 rounded-md transition-all font-semibold text-[10px] whitespace-nowrap ${
+                    teacherFilter === 'all'
+                      ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 shadow-2xs'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  All
+                </button>
+              </div>
+            ) : (
+              <select
+                suppressHydrationWarning
+                value={teacherFilter}
+                onChange={(e) => setTeacherFilter(e.target.value)}
+                className="h-7 px-2 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-[10px] font-semibold text-zinc-800 dark:text-zinc-200 max-w-[115px] truncate"
+              >
+                <option value="all">All</option>
+                {mounted &&
+                  teacherList.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </div>
+
+          {/* Week Navigation Controls */}
+          <div className="flex items-center justify-between flex-1 lg:flex-initial bg-zinc-100/90 dark:bg-zinc-800/90 p-0.5 rounded-lg border border-zinc-200/70 dark:border-zinc-700/70 font-sans text-xs min-w-0">
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w - 1)}
-              className="h-7 w-7 rounded-md hover:bg-white dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              className="h-6 lg:h-7 w-4 lg:w-7 rounded-md hover:bg-white dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
               title="Previous Week"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
 
-            {/* Responsive week date container */}
-            <div suppressHydrationWarning className="flex items-center justify-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold w-auto max-w-[200px] sm:max-w-none sm:w-[315px] shrink-0 text-center select-none font-sans overflow-hidden">
-              <CalendarDays className="h-3 w-3 text-indigo-500 shrink-0" />
+            <div suppressHydrationWarning className="flex-1 flex items-center justify-center gap-0.5 sm:gap-1 px-0 py-0.5 text-[8.5px] sm:text-xs font-semibold tracking-tight lg:w-[315px] text-center select-none font-sans overflow-hidden min-w-0">
+              <CalendarDays className="h-3 w-3 text-emerald-500 shrink-0 hidden sm:inline" />
               <span suppressHydrationWarning className="text-zinc-800 dark:text-zinc-200 whitespace-nowrap truncate">
                 {startDayInfo?.formattedEng} – {endDayInfo?.formattedEng}
               </span>
-              <span className="text-zinc-400 shrink-0 hidden sm:inline">•</span>
-              <span suppressHydrationWarning className="text-amber-700 dark:text-amber-400 whitespace-nowrap hidden sm:inline">
+              <span className="text-zinc-400 shrink-0">•</span>
+              <span suppressHydrationWarning className="text-[8.5px] sm:text-xs text-amber-700 dark:text-amber-400 whitespace-nowrap truncate">
                 {startDayInfo?.formattedNp} – {endDayInfo?.formattedNp}
               </span>
               {weekOffset === 0 ? (
-                <span className="px-1.5 py-0.2 rounded text-[9px] bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 font-extrabold uppercase shrink-0">
+                <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-extrabold uppercase shrink-0">
                   Current
                 </span>
               ) : (
@@ -334,10 +397,9 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
                   type="button"
                   onClick={() => setWeekOffset(0)}
                   title="Reset to current week"
-                  className="px-1.5 py-0.2 rounded text-[9px] bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 font-extrabold cursor-pointer transition-colors shrink-0 flex items-center gap-0.5"
+                  className="px-1 py-0.2 rounded text-[9px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-extrabold cursor-pointer shrink-0"
                 >
-                  <span>{weekOffset > 0 ? `+${weekOffset}w` : `${weekOffset}w`}</span>
-                  <span className="font-normal opacity-70">(reset)</span>
+                  {weekOffset > 0 ? `+${weekOffset}w` : `${weekOffset}w`}
                 </button>
               )}
             </div>
@@ -345,7 +407,7 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
             <button
               type="button"
               onClick={() => setWeekOffset((w) => w + 1)}
-              className="h-7 w-7 rounded-md hover:bg-white dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+              className="h-6 lg:h-7 w-4 lg:w-7 rounded-md hover:bg-white dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer flex items-center justify-center shrink-0"
               title="Next Week"
             >
               <ChevronRight className="h-3.5 w-3.5" />
@@ -354,27 +416,24 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
 
           <Link
             href="/guide?chapter=visual-schedules"
-            className="hidden sm:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700/70 transition-colors shrink-0"
+            className="hidden lg:inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700/70 transition-colors shrink-0"
           >
-            <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
+            <HelpCircle className="h-3.5 w-3.5 text-emerald-500" />
             <span>Guide</span>
           </Link>
 
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 px-2.5 text-xs font-semibold gap-1.5 border-zinc-200 dark:border-zinc-800 font-sans shrink-0"
-            onClick={() => {
-              if (typeof window !== 'undefined') window.print()
-            }}
+          <Link
+            href={`/print/schedule?weekOffset=${weekOffset}&lab=${encodeURIComponent(labFilter)}&teacher=${encodeURIComponent(teacherFilter)}`}
+            title="Open Official A4 Landscape Timetable Print Sheet"
+            className="inline-flex items-center gap-1.5 h-7 lg:h-8 px-2 lg:px-2.5 rounded-md text-xs font-semibold border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-sans shrink-0 transition-colors"
           >
-            <Printer className="h-3.5 w-3.5 text-zinc-500" />
+            <Printer className="h-3.5 w-3.5 text-indigo-500" />
             <span className="hidden sm:inline">Print Routine</span>
-          </Button>
+          </Link>
 
           <Button
             size="sm"
-            className="h-8 px-3 text-xs font-semibold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-sans shadow-xs shrink-0 whitespace-nowrap"
+            className="hidden lg:inline-flex h-8 px-3 text-xs font-semibold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-sans shadow-xs shrink-0 whitespace-nowrap"
             onClick={() => setIsAdhocOpen(true)}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -395,22 +454,6 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
         />
       </div>
 
-      {/* Official Print Signatures Block (Rendered only on @media print, full width justified) */}
-      <div className="hidden print:grid grid-cols-3 gap-6 pt-3 mt-3 border-t border-zinc-400 font-sans text-center text-xs break-inside-avoid w-full">
-        <div className="border-t-2 border-zinc-900 pt-1 w-full max-w-[190px] mx-auto">
-          <p className="font-bold text-[8.5px] uppercase text-zinc-900">LABORATORY IN-CHARGE</p>
-          <p className="text-[7px] text-zinc-500">Timetable &amp; Facility Allocation</p>
-        </div>
-        <div className="border-t-2 border-zinc-900 pt-1 w-full max-w-[190px] mx-auto">
-          <p className="font-bold text-[8.5px] uppercase text-zinc-900">ACADEMIC COORDINATOR</p>
-          <p className="text-[7px] text-zinc-500">Curricular &amp; Faculty Oversight</p>
-        </div>
-        <div className="border-t-2 border-zinc-900 pt-1 w-full max-w-[190px] mx-auto">
-          <p className="font-bold text-[8.5px] uppercase text-zinc-900">CAMPUS CHIEF / PRINCIPAL</p>
-          <p className="text-[7px] text-zinc-500">Institutional Certification</p>
-        </div>
-      </div>
-
       {/* Ad-hoc / New Slot Booking or Request Modal */}
       <SessionActionModal
         isOpen={isAdhocOpen}
@@ -419,11 +462,11 @@ const [isAdhocOpen, setIsAdhocOpen] = useState(false)
         sessionDate={startDayInfo?.dateStr}
         allRoutines={routines}
         session={{
-          id: `adhoc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: 'adhoc-new-booking-draft',
           day: 'Monday',
           dayKey: 'mon',
-          timeSlot: '10:10 - 11:00',
-          slotId: 't2',
+          timeSlot: infraPeriods?.[0]?.label || '',
+          slotId: infraPeriods?.[0]?.id || 't1',
           span: 1,
           subjectCode: '',
           subjectTitle: '',

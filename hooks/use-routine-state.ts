@@ -912,6 +912,8 @@ export function useRoutineState() {
             return [...filtered, requestedSession]
           })
           broadcastSync('schedules', { action: 'request', sessionId: requestedSession.id })
+          invalidateCacheByPrefix('notifications')
+          broadcastSync('incidents', { action: 'booking_request', sessionId: requestedSession.id })
           return { success: true }
         }
       } catch (e: any) {

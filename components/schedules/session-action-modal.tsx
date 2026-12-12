@@ -39,6 +39,11 @@ import {
 import { getNepalDateStr } from '@/lib/nepali-date'
 import { PracticalLogRecord } from '@/hooks/use-logs-state'
 import { createPracticalLog } from '@/app/actions/logs'
+import { getIssueCategories } from '@/app/actions/workstations'
+import { lookupStudentsByRollsAction, LookedUpStudentRoll } from '@/app/actions/students'
+import type { IssueCategoryRow } from '@/types/database'
+import { IncidentPhotoUploader, UploadedPhoto } from '@/components/incidents/incident-photo-uploader'
+import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -98,7 +103,7 @@ export default function SessionActionModal(props: SessionActionModalProps) {
 
   return createPortal(
     <SessionActionModalContent
-      key={`${props.session?.id || 'new'}-${props.initialMode}-${props.session?.dayKey || 'day'}-${props.session?.slotId || 'slot'}`}
+      key={`${props.session?.isAdHoc ? 'new-adhoc-booking' : (props.session?.id || 'new')}-${props.initialMode}-${props.session?.dayKey || 'day'}-${props.session?.slotId || 'slot'}`}
       {...props}
     />,
     document.body
@@ -528,14 +533,94 @@ const handleBookSubjectChange = (code: string) => {
     (targetLabInfo?.type === 'physics_lab' && occupiedLabsInSlot.has('phys')) ||
     (targetLabInfo?.type === 'chemistry_lab' && occupiedLabsInSlot.has('chem'))
 
-  // Incident & Damage state
+  // Incident & Damage state (DB-backed categories + snap-first mobile workflow)
+  const [dbIncCategories, setDbIncCategories] = useState<IssueCategoryRow[]>([])
   const [incTitle, setIncTitle] = useState<string>('')
-  const [incType, setIncType] = useState<'breakage' | 'malfunction' | 'chemical_hazard' | 'burnt_apparatus' | 'missing' | 'other'>('breakage')
+  const [isIncTitleEdited, setIsIncTitleEdited] = useState<boolean>(false)
+  const [incType, setIncType] = useState<string>('')
   const [incSeverity, setIncSeverity] = useState<'minor' | 'moderate' | 'major_critical'>('minor')
   const [incEquipment, setIncEquipment] = useState<string>('')
   const [incQuantity, setIncQuantity] = useState<number>(1)
   const [incRolls, setIncRolls] = useState<string>('')
+  const [incLookedUpStudents, setIncLookedUpStudents] = useState<LookedUpStudentRoll[]>([])
+  const [incMissingRolls, setIncMissingRolls] = useState<number[]>([])
+  const [showIncRolls, setShowIncRolls] = useState<boolean>(false)
   const [incRemarks, setIncRemarks] = useState<string>('')
+  const [incPhotos, setIncPhotos] = useState<UploadedPhoto[]>([])
+
+  useEffect(() => {
+    const cls = session?.classId || session?.grade || ''
+    const raw = incRolls.trim()
+    if (!cls || !raw) {
+      setIncLookedUpStudents([])
+      setIncMissingRolls([])
+      return
+    }
+    let cancelled = false
+    const t = setTimeout(async () => {
+      try {
+        const res = await lookupStudentsByRollsAction({ classIdOrName: cls, rollsInput: raw })
+        if (!cancelled && res.success) {
+          setIncLookedUpStudents(res.students)
+          setIncMissingRolls(res.missingRolls)
+        }
+      } catch {}
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(t)
+    }
+  }, [session?.classId, session?.grade, incRolls])
+
+  useEffect(() => {
+    if (!session) return
+    let mounted = true
+    getIssueCategories({ activeOnly: true })
+      .then((res) => {
+        if (mounted && res.success && res.data) {
+          setDbIncCategories(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [session?.id])
+
+  const scopedIncCategories = useMemo(() => {
+    const targetLabId = session?.labKey || 'comp'
+    return dbIncCategories.filter((cat) => {
+      const ch = cat.channel || 'student_terminal'
+      if (ch !== 'lab_incident' && ch !== 'both') return false
+      const targets = Array.isArray(cat.target_labs) && cat.target_labs.length > 0 ? cat.target_labs : ['all']
+      return targets.includes('all') || targets.includes(targetLabId)
+    })
+  }, [dbIncCategories, session?.labKey])
+
+  const selectedIncCatObj = useMemo(
+    () => scopedIncCategories.find((c) => c.name === incType) || scopedIncCategories[0] || null,
+    [scopedIncCategories, incType]
+  )
+
+  useEffect(() => {
+    if (scopedIncCategories.length === 0) return
+    if (!scopedIncCategories.some((c) => c.name === incType)) {
+      const first = scopedIncCategories[0]
+      setIncType(first.name)
+      const sev = first.default_severity
+      setIncSeverity(sev === 'critical' ? 'major_critical' : sev === 'high' || sev === 'medium' ? 'moderate' : 'minor')
+    }
+  }, [scopedIncCategories, incType])
+
+  useEffect(() => {
+    if (isIncTitleEdited) return
+    const catLabel = (incType || selectedIncCatObj?.name || '').trim()
+    if (incEquipment.trim() && catLabel) {
+      setIncTitle(incEquipment.trim() + ' — ' + catLabel)
+    } else if (catLabel) {
+      setIncTitle(catLabel)
+    }
+  }, [incEquipment, incType, selectedIncCatObj, isIncTitleEdited])
 
   const effectiveAbsentCount =
     attendanceMode === 'grid'
@@ -1017,6 +1102,19 @@ const handleBookSubjectChange = (code: string) => {
       if (onSuccess) onSuccess(`Proxy teacher assigned: ${subFacultyObj?.name} for ${session.teacher}`)
     } else if (activeTab === 'incident' && session) {
       const effectiveIncDate = sessionDate || (session as any)?.date || subDate || getNepalDateStr()
+      const activeIncCat = incType || selectedIncCatObj?.name || 'General Equipment Damage'
+      const primaryIncPhoto = incPhotos.length > 0 ? (incPhotos[0].dataUrl || incPhotos[0].previewUrl) : undefined
+      const autoIncCircumstances =
+        incRemarks.trim() ||
+        'Reported ' +
+          activeIncCat.toLowerCase() +
+          (incEquipment.trim() ? ' on ' + incEquipment.trim() : '') +
+          ' during ' +
+          session.timeSlot +
+          ' (' +
+          session.grade +
+          ').'
+
       await logIncident({
         lab_id: session.labKey || 'comp',
         schedule_id: session.id,
@@ -1026,14 +1124,18 @@ const handleBookSubjectChange = (code: string) => {
           ? session.subjectTitle
           : `${session.subjectCode} - ${session.subjectTitle}`,
         subject_teacher_name: selectedTeacher || session.teacher,
+        class_id: session.classId || null,
         batch_name: session.grade,
-        title: incTitle || `${incRemarks?.substring(0, 40) || 'Practical Breakage / Incident'} (${session.lab})`,
-        incident_type: incType,
+        involved_students: incLookedUpStudents.length > 0 ? incLookedUpStudents : undefined,
+        title: incTitle.trim() || (incEquipment.trim() ? incEquipment.trim() + ' — ' + activeIncCat : activeIncCat + ' (' + session.lab + ')'),
+        circumstances: autoIncCircumstances,
+        photo_url: primaryIncPhoto,
+        incident_type: activeIncCat as any,
         severity: incSeverity,
-        equipment_name: incEquipment || 'Laboratory Equipment',
+        equipment_name: incEquipment.trim() || 'Laboratory Equipment',
         quantity: 1,
-        student_rolls: incRolls || undefined,
-        resolution_notes: incRemarks || undefined,
+        student_rolls: incRolls.trim() || undefined,
+        resolution_notes: incRemarks.trim() || undefined,
         reported_by: selectedTeacher || session.teacher,
       })
 
@@ -1150,11 +1252,11 @@ const handleBookSubjectChange = (code: string) => {
 
         {/* Tab Navigation (Only shown for existing scheduled sessions) */}
         {!isBookingMode && (
-          <div className="shrink-0 flex items-center gap-1 p-2 bg-zinc-100/70 dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 text-xs font-sans">
+          <div className="shrink-0 flex flex-wrap items-center gap-1.5 p-2 bg-zinc-100/70 dark:bg-zinc-900 border-b border-zinc-200/80 dark:border-zinc-800 text-[11px] font-sans">
             <button
               type="button"
               onClick={() => setActiveTab('log')}
-              className={`flex-1 py-1.5 px-2.5 rounded-lg font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 min-w-[84px] sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'log'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -1167,7 +1269,7 @@ const handleBookSubjectChange = (code: string) => {
             <button
               type="button"
               onClick={() => setActiveTab('skip')}
-              className={`flex-1 py-1.5 px-2.5 rounded-lg font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 min-w-[84px] sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'skip'
                   ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -1180,7 +1282,7 @@ const handleBookSubjectChange = (code: string) => {
             <button
               type="button"
               onClick={() => setActiveTab('merge')}
-              className={`flex-1 py-1.5 px-2.5 rounded-lg font-semibold transition-all flex items-center justify-center gap-1.5 ${
+              className={`flex-1 min-w-[84px] sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'merge'
                   ? isAlreadyMergedOrExtended
                     ? 'bg-violet-600 text-white shadow-xs'
@@ -1209,7 +1311,7 @@ const handleBookSubjectChange = (code: string) => {
             <button
               type="button"
               onClick={() => setActiveTab('substitute')}
-              className={`flex-1 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 text-[11px] ${
+              className={`flex-1 min-w-[84px] sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'substitute'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -1222,7 +1324,7 @@ const handleBookSubjectChange = (code: string) => {
             <button
               type="button"
               onClick={() => setActiveTab('incident')}
-              className={`flex-1 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 text-[11px] ${
+              className={`flex-1 min-w-[84px] sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'incident'
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -1236,7 +1338,7 @@ const handleBookSubjectChange = (code: string) => {
             <button
               type="button"
               onClick={() => setActiveTab('book')}
-              className={`py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 text-[11px] ${
+              className={`flex-1 min-w-[76px] sm:flex-initial sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === 'book'
                   ? 'bg-indigo-600 text-white shadow-xs'
                   : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
@@ -1251,7 +1353,7 @@ const handleBookSubjectChange = (code: string) => {
               <button
                 type="button"
                 onClick={() => setActiveTab('delete')}
-                className={`py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 text-[11px] ${
+                className={`flex-1 min-w-[76px] sm:flex-initial sm:min-w-0 py-1.5 px-2 rounded-lg font-semibold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                   activeTab === 'delete'
                     ? 'bg-rose-600 text-white shadow-xs'
                     : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
@@ -2065,80 +2167,217 @@ const handleBookSubjectChange = (code: string) => {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5">
+              <IncidentPhotoUploader
+                photos={incPhotos}
+                onChange={setIncPhotos}
+                disabled={isSubmitting}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5 font-sans">
                   <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                    Incident Type *
+                    Issue Category *
                   </label>
                   <Select
                     value={incType}
-                    onChange={(e) => setIncType(e.target.value as any)}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setIncType(val)
+                      const found = scopedIncCategories.find((c) => c.name === val || c.id === val)
+                      if (found) {
+                        const sev = found.default_severity
+                        setIncSeverity(sev === 'critical' ? 'major_critical' : sev === 'high' || sev === 'medium' ? 'moderate' : 'minor')
+                      }
+                    }}
                     className="h-10 text-sm font-medium font-sans"
                   >
-                    <option value="breakage">Equipment Breakage (Tools/Glassware)</option>
-                    <option value="malfunction">Equipment Malfunction (No Power/Faulty)</option>
-                    <option value="burnt_apparatus">Burnt Component / Overload</option>
-                    <option value="chemical_hazard">Chemical Spill / Hazard</option>
-                    <option value="missing">Missing Equipment / Tool</option>
-                    <option value="other">Other Operational Incident</option>
+                    {scopedIncCategories.length > 0 ? (
+                      scopedIncCategories.map((cat) => (
+                        <option key={cat.id} value={cat.name}>
+                          {cat.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="General Equipment Damage">General Equipment Damage</option>
+                    )}
                   </Select>
                 </div>
 
                 <div className="space-y-1.5 font-sans">
                   <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                    Severity Level *
+                    Severity *
                   </label>
-                  <Select
-                    value={incSeverity}
-                    onChange={(e) => setIncSeverity(e.target.value as any)}
-                    className="h-10 text-sm font-medium font-sans"
-                  >
-                    <option value="minor">Minor (Low Cost / Internal Fix)</option>
-                    <option value="moderate">Moderate (Requires Store Replacement)</option>
-                    <option value="major_critical">Major / Critical (HOD Attention Required)</option>
-                  </Select>
+                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 h-10">
+                    {(
+                      [
+                        { id: 'minor', label: 'Minor', activeClass: 'bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-2xs' },
+                        { id: 'moderate', label: 'Moderate', activeClass: 'bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 shadow-2xs' },
+                        { id: 'major_critical', label: 'Critical', activeClass: 'bg-rose-600 text-white shadow-2xs' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setIncSeverity(opt.id)}
+                        className={
+                          'rounded-lg text-xs font-bold transition-all cursor-pointer ' +
+                          (incSeverity === opt.id
+                            ? opt.activeClass
+                            : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200')
+                        }
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5 font-sans">
-                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Incident Headline / Title *
-                </label>
+              <div className="space-y-2 font-sans">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                    Affected Item / Station
+                  </label>
+                  <span className="text-[10px] text-zinc-400">Tap chip or type ID</span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedIncCatObj && Array.isArray(selectedIncCatObj.quick_items) && selectedIncCatObj.quick_items.length > 0
+                    ? selectedIncCatObj.quick_items
+                    : ['Workstation / Equipment', 'Power / Switch', 'Lab Table / Fixture']
+                  ).map((preset) => {
+                    const selected = incEquipment.toLowerCase() === preset.toLowerCase()
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setIncEquipment(selected ? '' : preset)}
+                        className={
+                          'px-2.5 py-1 rounded-lg text-xs font-medium border transition-all cursor-pointer flex items-center gap-1 ' +
+                          (selected
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                            : 'bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:border-indigo-400')
+                        }
+                      >
+                        {selected && <Check className="h-3 w-3" />}
+                        <span>{preset}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+
                 <Input
                   type="text"
-                  required
-                  placeholder="e.g. Cracked beaker or monitor fault"
+                  placeholder="Or type specific ID (e.g. PC-07, Multimeter #3, Beaker)"
+                  value={incEquipment}
+                  onChange={(e) => setIncEquipment(e.target.value)}
+                  className="h-9.5 text-sm bg-white dark:bg-zinc-900 font-sans"
+                />
+              </div>
+
+              <div className="space-y-1.5 font-sans">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                    Summary Headline
+                  </label>
+                  {!isIncTitleEdited && (
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                      Auto-filled
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type="text"
+                  placeholder="Short headline"
                   value={incTitle}
-                  onChange={(e) => setIncTitle(e.target.value)}
-                  className="h-10 text-sm bg-white dark:bg-zinc-900 font-sans"
+                  onChange={(e) => {
+                    setIsIncTitleEdited(true)
+                    setIncTitle(e.target.value)
+                  }}
+                  className="h-9.5 text-sm bg-white dark:bg-zinc-900 font-sans"
                 />
               </div>
 
               <div className="space-y-1.5 font-sans">
                 <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  What Happened & Damage Circumstances *
+                  Quick Note <span className="text-zinc-400 font-normal">(Optional)</span>
                 </label>
                 <textarea
-                  required
-                  rows={3}
+                  rows={2}
                   value={incRemarks}
                   onChange={(e) => setIncRemarks(e.target.value)}
-                  placeholder="Describe what happened and any action taken..."
+                  placeholder="Any extra detail (optional if photo attached)..."
                   className="flex w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 font-sans"
                 />
               </div>
 
-              <div className="space-y-1.5 font-sans">
-                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                  Involved Student Roll(s) (Optional)
-                </label>
-                <Input
-                  type="text"
-                  placeholder="e.g. 12, 19"
-                  value={incRolls}
-                  onChange={(e) => setIncRolls(e.target.value)}
-                  className="h-10 text-sm bg-white dark:bg-zinc-900 font-sans"
-                />
+              <div>
+                {!showIncRolls && !incRolls ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowIncRolls(true)}
+                    className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>+ Tag Student Roll(s) (if student-caused)</span>
+                  </button>
+                ) : (
+                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="text"
+                        placeholder={`Involved Student Roll(s) in ${session.grade}, e.g. 14 or 12, 19`}
+                        value={incRolls}
+                        onChange={(e) => setIncRolls(e.target.value)}
+                        className="h-9 text-xs bg-white dark:bg-zinc-900 font-sans flex-1"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIncRolls('')
+                          setIncLookedUpStudents([])
+                          setIncMissingRolls([])
+                          setShowIncRolls(false)
+                        }}
+                        className="p-2 rounded-lg text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    {incLookedUpStudents.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {incLookedUpStudents.map((st) => (
+                          <div
+                            key={st.student_id}
+                            className="flex items-center gap-2 p-1.5 px-2.5 rounded-xl bg-emerald-500/5 border border-emerald-500/25 text-xs"
+                          >
+                            <div className="h-7 w-7 rounded-full overflow-hidden bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center shrink-0">
+                              {st.photo_url ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={st.photo_url} alt={st.full_name} className="h-full w-full object-cover" />
+                              ) : (
+                                <span className="font-bold text-emerald-700 dark:text-emerald-300 text-[11px]">
+                                  {st.full_name.slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-zinc-900 dark:text-white truncate">{st.full_name}</div>
+                              <div className="text-[10px] font-mono text-zinc-500">
+                                Roll #{st.roll_number} &bull; {session.grade}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {incMissingRolls.length > 0 && (
+                      <p className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                        Roll #{incMissingRolls.join(', #')} not found in active {session.grade} roster.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

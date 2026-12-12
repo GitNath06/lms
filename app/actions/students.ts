@@ -1310,3 +1310,114 @@ export async function getStudentAvatarsBatch(
 }
 
 
+
+
+export interface LookedUpStudentRoll {
+  student_id: string
+  enrollment_id: string
+  roll_number: number
+  full_name: string
+  section: string | null
+  photo_url: string | null
+  admission_no: string | null
+}
+
+/**
+ * Resolves comma/ampersand-separated roll numbers within a class cohort
+ * for live preview during Incident & Damage reporting and detail drawers.
+ */
+export async function lookupStudentsByRollsAction(params: {
+  classIdOrName: string
+  rollsInput: string
+}): Promise<{
+  success: boolean
+  classId: string | null
+  className: string | null
+  students: LookedUpStudentRoll[]
+  missingRolls: number[]
+  error?: string
+}> {
+  try {
+    const scope = await getServerUserScope()
+    if (scope.approvalStatus !== 'approved') {
+      return { success: false, classId: null, className: null, students: [], missingRolls: [], error: 'Not approved' }
+    }
+
+    const rawClass = (params.classIdOrName || '').trim()
+    const rawRolls = (params.rollsInput || '').trim()
+    if (!rawClass || !rawRolls) {
+      return { success: true, classId: null, className: null, students: [], missingRolls: [] }
+    }
+
+    const parsedRolls = Array.from(
+      new Set(
+        rawRolls
+          .split(/[,&;/\s]+/)
+          .map((token) => parseInt(token.replace(/\D/g, ''), 10))
+          .filter((n) => Number.isFinite(n) && n > 0 && n <= 9999)
+      )
+    )
+
+    if (parsedRolls.length === 0) {
+      return { success: true, classId: null, className: null, students: [], missingRolls: [] }
+    }
+
+    const pool = getPgPool()
+    const canonicalClass = await resolveCanonicalClass(pool, rawClass)
+    const effectiveClassId = canonicalClass?.id || rawClass
+    const effectiveClassName = canonicalClass?.name || rawClass
+
+    const res = await pool.query(
+      `SELECT se.id AS enrollment_id,
+              se.student_id,
+              se.roll_number,
+              se.section,
+              s.full_name,
+              s.photo_url,
+              s.admission_no,
+              COALESCE(ay.is_current, false) AS is_current
+       FROM public.student_enrollments se
+       JOIN public.students s ON s.id = se.student_id
+       LEFT JOIN public.academic_years ay ON ay.id = se.academic_year_id
+       WHERE LOWER(TRIM(se.class_id)) = LOWER(TRIM($1))
+         AND se.roll_number = ANY($2::int[])
+       ORDER BY CASE WHEN se.status = 'active' THEN 0 ELSE 1 END ASC, COALESCE(ay.is_current, false) DESC, se.created_at DESC;`,
+      [effectiveClassId, parsedRolls]
+    )
+
+    const byRoll = new Map<number, LookedUpStudentRoll>()
+    for (const row of res.rows) {
+      const rNum = Number(row.roll_number)
+      if (!byRoll.has(rNum)) {
+        byRoll.set(rNum, {
+          student_id: row.student_id,
+          enrollment_id: row.enrollment_id,
+          roll_number: rNum,
+          full_name: row.full_name,
+          section: row.section || null,
+          photo_url: row.photo_url || null,
+          admission_no: row.admission_no || null,
+        })
+      }
+    }
+
+    const orderedStudents: LookedUpStudentRoll[] = []
+    const missingRolls: number[] = []
+    for (const r of parsedRolls) {
+      const found = byRoll.get(r)
+      if (found) orderedStudents.push(found)
+      else missingRolls.push(r)
+    }
+
+    return {
+      success: true,
+      classId: canonicalClass?.id || null,
+      className: effectiveClassName,
+      students: orderedStudents,
+      missingRolls,
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Lookup error'
+    return { success: false, classId: null, className: null, students: [], missingRolls: [], error: msg }
+  }
+}

@@ -7,6 +7,7 @@ import { checkSchedulingConflicts } from '@/lib/scheduling/conflict-engine'
 import { recordAuditEvent, recordSeatSwapAudit } from '@/lib/audit/audit-ledger'
 import { checkServerDateSuspension } from '@/lib/calendar-policy'
 import type { SeatingSnapshotEntry } from '@/lib/types/seat-plans'
+import { getPeriodSlotsAction } from '@/app/actions/settings'
 
 export type { SeatingSnapshotEntry }
 
@@ -360,6 +361,41 @@ export async function getLiveSessionContext(
  * Generates an ad-hoc schedule entry linked to canonical class_subjects
  * so the relational pipeline flows without error.
  */
+function parseTimeToMinutes(raw: string, inferAfternoonIfBefore7 = false): number | null {
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})(?:\s*([AP]M))?$/i)
+  if (!m) return null
+  let h = parseInt(m[1], 10)
+  const mins = parseInt(m[2], 10)
+  const meridiem = m[3]?.toUpperCase()
+  if (meridiem === 'PM' && h < 12) h += 12
+  else if (meridiem === 'AM' && h === 12) h = 0
+  else if (!meridiem && inferAfternoonIfBefore7 && h >= 1 && h <= 6) h += 12
+  return h * 60 + mins
+}
+
+function resolvePeriodSlotForTime(
+  slots: Array<{ id: string; name: string; label: string }>,
+  startTime: string
+): { slot: { id: string; name: string; label: string } | null; isBreak: boolean } {
+  const targetMins = parseTimeToMinutes(startTime, true)
+  if (targetMins === null) return { slot: null, isBreak: false }
+
+  for (const slot of slots) {
+    const parts = (slot.label || '').split(/\s*[-\u2013\u2014]\s*/)
+    if (parts.length < 2) continue
+    const endMins = parseTimeToMinutes(parts[1], true)
+    let startMins = parseTimeToMinutes(parts[0], false)
+    if (startMins !== null && endMins !== null && startMins + 720 <= endMins && startMins < 720) {
+      startMins += 720
+    }
+    if (startMins !== null && endMins !== null && targetMins >= startMins && targetMins < endMins) {
+      const isBreak = /break|recess/i.test(slot.name)
+      return { slot, isBreak }
+    }
+  }
+  return { slot: null, isBreak: false }
+}
+
 export async function createAdHocSession(params: {
   classSubjectId: string
   labId: string
@@ -437,7 +473,28 @@ export async function createAdHocSession(params: {
       return { success: false, error: conflictCheck.message || 'Scheduling conflict detected.' }
     }
 
-    // Create ad-hoc schedule record
+    // Resolve matching institutional period slot (blocking breaks & out-of-hours sessions)
+    const slotsRes = await getPeriodSlotsAction()
+    const configuredSlots = slotsRes.success ? slotsRes.data : []
+    let resolvedSlotId = 't1'
+    if (configuredSlots.length > 0) {
+      const { slot: matchedPeriod, isBreak } = resolvePeriodSlotForTime(configuredSlots, params.startTime)
+      if (!matchedPeriod) {
+        return {
+          success: false,
+          error: `Session Rejected: ${params.startTime} falls outside configured institutional bell periods.`,
+        }
+      }
+      if (isBreak) {
+        return {
+          success: false,
+          error: `Session Rejected: "${matchedPeriod.name}" is an institutional break/recess period.`,
+        }
+      }
+      resolvedSlotId = matchedPeriod.id
+    }
+
+    // Create ad-hoc schedule record mapped to a valid period slot
     const { error: insErr } = await (supabase
       .from('schedules') as any)
       .insert({
@@ -448,7 +505,7 @@ export async function createAdHocSession(params: {
         batch_name: cs.classes?.name || 'Class Cohort',
         start_time: params.startTime,
         end_time: params.endTime,
-        slot_id: 'adhoc',
+        slot_id: resolvedSlotId,
         day_key: dayKey,
         class_subject_id: cs.id,
         academic_year_id: cs.academic_year_id,

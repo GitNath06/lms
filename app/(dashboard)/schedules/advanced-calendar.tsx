@@ -34,6 +34,7 @@ import {
   cleanSubjectTitle,
   isDateWithinHoliday,
   getOccupiedLabsInSlot,
+  formatGradeBadge,
 } from '@/lib/master-data'
 import SessionActionModal, { ModalMode } from '@/components/schedules/session-action-modal'
 import { useLiveSchedule } from '@/hooks/use-live-schedule'
@@ -43,6 +44,16 @@ import { useSubstitutionState } from '@/hooks/use-substitution-state'
 import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import { getNepaliDate } from '@/lib/nepali-date'
 import { UserProfile } from '@/app/actions/auth'
+
+function formatRangeTo12Hour(range?: string): string {
+  if (!range) return ''
+  return range.replace(/\b([01]?\d|2[0-3]):([0-5]\d)(?!\s*[AP]M)\b/gi, (_, hStr, mStr) => {
+    const h = parseInt(hStr, 10)
+    const suffix = h >= 12 ? 'PM' : 'AM'
+    const h12 = h % 12 === 0 ? 12 : h % 12
+    return `${String(h12).padStart(2, '0')}:${mStr} ${suffix}`
+  })
+}
 
 interface AdvancedCalendarProps {
   labFilter?: string
@@ -329,16 +340,21 @@ export default function AdvancedCalendar({
       }
     }
 
-    // 2. Subject Teacher Filter Check (Relational ID match + exact name match)
+    // 2. Subject Teacher Filter Check (Relational ID match + normalized name match)
     if (teacherFilter && teacherFilter !== 'all') {
+      const normalize = (v?: string | null) => (v || '').trim().replace(/\s+/g, ' ').toLowerCase()
       if (teacherFilter === 'my_sessions') {
         const userId = currentUser?.id
-        const userFullName = currentUser?.full_name?.toLowerCase().trim()
-        const isAssigned = (userId && item.teacherId === userId) || (userFullName && item.teacher.toLowerCase().trim() === userFullName)
-        const isRequested = Boolean(userFullName && item.requestedBy && item.requestedBy.toLowerCase().trim() === userFullName)
+        const userFullName = normalize(currentUser?.full_name)
+        const isAssigned =
+          Boolean(userId && item.teacherId === userId) ||
+          Boolean(userFullName && normalize(item.teacher) === userFullName)
+        const isRequested = Boolean(
+          userFullName && item.requestedBy && normalize(item.requestedBy) === userFullName
+        )
         if (!isAssigned && !isRequested) return false
       } else {
-        if (item.teacher !== teacherFilter) return false
+        if (normalize(item.teacher) !== normalize(teacherFilter)) return false
       }
     }
 
@@ -449,7 +465,7 @@ export default function AdvancedCalendar({
       {/* ============================================================= */}
       <div className="md:hidden flex flex-col flex-1 overflow-hidden relative z-10">
         {/* Day-by-Day Tab Pills */}
-        <div className="flex items-center gap-1.5 p-2.5 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm shrink-0">
+        <div className="flex items-center gap-1.5 p-2 overflow-x-auto no-scrollbar border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm shrink-0">
           {displayedDays.map((day) => {
             const isSelected = mobileDayKey === day.id
             const isToday = currentDayKey === day.id
@@ -459,30 +475,29 @@ export default function AdvancedCalendar({
                 key={day.id}
                 type="button"
                 onClick={() => setMobileDayKey(day.id)}
-                className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-xs font-heading transition-all shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'bg-indigo-600 text-white font-extrabold shadow-sm'
-                    : 'bg-white dark:bg-zinc-800/90 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700/80 hover:bg-zinc-100'
+                className={`flex-1 min-w-[64px] py-1.5 px-2 rounded-lg border text-center transition-all cursor-pointer ${
+                  isToday && isSelected
+                    ? 'bg-emerald-500/15 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                    : isToday
+                      ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.18)]'
+                      : isSelected
+                        ? 'bg-zinc-900 dark:bg-zinc-100 border-zinc-900 dark:border-zinc-100 text-white dark:text-zinc-950 shadow-2xs'
+                        : 'bg-white/70 dark:bg-zinc-900/70 border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
                 }`}
               >
-                <span className="font-bold uppercase tracking-wider text-[11px] flex items-center gap-1">
-                  {day.label}
+                <span className="flex items-center justify-center gap-1 text-[11px] font-heading font-extrabold uppercase tracking-wide">
+                  <span>{day.label.slice(0, 3)}</span>
                   {isToday && (
-                    <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-emerald-500 animate-pulse'}`} />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] animate-pulse" />
                   )}
                 </span>
-                {dayDate && (
-                  <span className={`text-[10px] font-mono mt-0.5 ${isSelected ? 'text-indigo-100' : 'text-zinc-400'}`}>
-                    {dayDate.dateStr.split('-').slice(1).join('/')}
-                  </span>
-                )}
               </button>
             )
           })}
         </div>
 
         {/* Selected Day Content */}
-        <div className="p-3 space-y-3 flex-1 overflow-y-auto">
+        <div className="px-0.5 pt-1.5 pb-10 space-y-2 flex-1 overflow-y-auto no-scrollbar">
           {(() => {
             const isWeekend = isDayOff(mobileDayKey)
             const dayDateInfo = weekDates.find((w) => w.dayKey === mobileDayKey)
@@ -518,6 +533,7 @@ export default function AdvancedCalendar({
 
             const rawDaySchedules = filteredRoutine.filter((s) => {
               if (s.dayKey !== mobileDayKey) return false
+              if (s.status === 'rejected') return false
               if (s.specificDate) {
                 return s.specificDate === dayDateInfo?.dateStr
               }
@@ -530,105 +546,241 @@ export default function AdvancedCalendar({
               return true
             })
 
-            const sortedSessions = [...daySessions].sort((a, b) => {
-              const aIdx = activeSlots.findIndex((t) => t.id === a.slotId)
-              const bIdx = activeSlots.findIndex((t) => t.id === b.slotId)
-              return aIdx - bIdx
+            const teachingSlots = activeSlots.filter((s) => !(s as any).isBreak)
+            const totalPeriodsCount = teachingSlots.length
+            const scheduledPeriodIds = new Set<string>()
+            daySessions.forEach((sess) => {
+              const sIdx = teachingSlots.findIndex((t) => t.id === sess.slotId)
+              const span = Math.max(1, sess.span || 1)
+              if (sIdx !== -1) {
+                for (let offset = 0; offset < span; offset++) {
+                  if (teachingSlots[sIdx + offset]) {
+                    scheduledPeriodIds.add(teachingSlots[sIdx + offset].id)
+                  }
+                }
+              } else if (sess.slotId) {
+                scheduledPeriodIds.add(sess.slotId)
+              }
             })
+            const freePeriodsCount = Math.max(0, totalPeriodsCount - scheduledPeriodIds.size)
 
-            if (sortedSessions.length === 0) {
-              return (
-                <div className="p-8 text-center rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/30">
-                  <CalendarDays className="h-7 w-7 text-zinc-400 mx-auto mb-2" />
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
-                    No laboratory practical sessions scheduled for this day.
-                  </p>
-                </div>
-              )
-            }
+            const unmappedSessions = daySessions.filter(
+              (s) => !activeSlots.some((t) => t.id === s.slotId)
+            )
 
             return (
-              <div className="space-y-2.5">
-                {sortedSessions.map((session) => {
-                  const isLive = currentDayKey === mobileDayKey && activeSlotId === session.slotId
-                  const activeSub = getSubForSession(session.id, dayDateInfo?.dateStr || '')
-                  const isSkipped = session.status === 'skipped'
-                  const isRequested = session.status === 'requested'
+              <div className="space-y-2">
+                {/* Compact Daily Summary Bar */}
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-white/90 dark:bg-zinc-900/90 border border-zinc-200/80 dark:border-zinc-800 text-[11px] font-sans">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                      {totalPeriodsCount} Periods
+                    </span>
+                    <span className="text-zinc-300 dark:text-zinc-700">&bull;</span>
+                    <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                      {scheduledPeriodIds.size} Scheduled
+                    </span>
+                    <span className="text-zinc-300 dark:text-zinc-700">&bull;</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {freePeriodsCount} Open
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono font-semibold text-zinc-500">
+                    {dayDateInfo?.formattedEng || mobileDayKey.toUpperCase()}
+                  </span>
+                </div>
 
-                  return (
-                    <div
-                      key={session.id}
-                      onClick={() => {
-                        openActionModal(session, 'log', dayDateInfo?.dateStr)
-                      }}
-                      className={`rounded-2xl border p-3.5 transition-all shadow-xs cursor-pointer active:scale-[0.99] space-y-2.5 ${
-                        isLive
-                          ? 'border-emerald-500/50 bg-emerald-50/40 dark:bg-emerald-950/20 ring-1 ring-emerald-500/30'
-                          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/90 hover:border-indigo-500/40'
-                      }`}
-                    >
-                      {/* Top Row: Time Range, Period, and Status Beacon */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100">
-                          <Clock className="h-3.5 w-3.5 text-zinc-400" />
-                          <span>{session.timeSlot}</span>
-                          <span className="text-zinc-400">&bull;</span>
-                          <span className="text-zinc-600 dark:text-zinc-400 font-sans text-[11px]">
-                            {session.span && session.span > 1
-                              ? `${session.span} Periods (${session.slotId.toUpperCase()})`
-                              : session.slotId.toUpperCase()}
-                          </span>
+                {/* Compact Period-by-Period Grid Matching Desktop Aesthetic */}
+                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/70 overflow-hidden shadow-2xs">
+                  {activeSlots.map((slot, slotIdx) => {
+                    const isBreakSlot = Boolean((slot as any).isBreak)
+                    const slotDisplayName = ((slot as any).name || '').trim() || `Period ${slotIdx + 1}`
+                    const isLiveSlot = currentDayKey === mobileDayKey && activeSlotId === slot.id
+
+                    if (isBreakSlot) {
+                      return (
+                        <div
+                          key={slot.id}
+                          className="flex items-center justify-between px-3 py-1.5 bg-amber-500/5 text-amber-700 dark:text-amber-300"
+                        >
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                            <Coffee className="h-3 w-3 text-amber-500" />
+                            <span>{slotDisplayName}</span>
+                          </div>
+                          <span className="text-[10px] font-mono opacity-80">{slot.label}</span>
                         </div>
+                      )
+                    }
 
-                        {isLive ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-600 text-white shadow-xs animate-pulse">
-                            <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                            LIVE NOW
-                          </span>
-                        ) : isSkipped ? (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
-                            Skipped
-                          </span>
-                        ) : isRequested ? (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            Requested
-                          </span>
-                        ) : null}
-                      </div>
+                    const slotSessions = daySessions.filter((sess) => {
+                      if (sess.slotId === slot.id) return true
+                      const sIdx = activeSlots.findIndex((t) => t.id === sess.slotId)
+                      const span = Math.max(1, sess.span || 1)
+                      return sIdx !== -1 && slotIdx > sIdx && slotIdx < sIdx + span
+                    })
 
-                      {/* Middle Row: Subject Title & Grade */}
-                      <div>
-                        <h4 className="font-heading font-extrabold text-sm text-zinc-900 dark:text-white leading-snug">
-                          {formatSubjectHeading(session.subjectCode, session.subjectTitle)}
-                        </h4>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold font-sans bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
-                            {session.grade}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md text-[11px] font-medium font-sans bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700">
-                            {getLabDisplayName(session.labKey, session.lab)}
-                          </span>
-                        </div>
-                      </div>
+                    const isOccupied = slotSessions.length > 0
+                    const activeLabsCount = labs.filter((l) => l.status === 'Operational').length
+                    const occupiedLabIds = getOccupiedLabsInSlot(
+                      routines.filter((r) => !r.specificDate || r.specificDate === dayDateInfo?.dateStr),
+                      mobileDayKey,
+                      slot.id
+                    )
+                    const hasAvailableLab =
+                      labFilter !== 'all'
+                        ? !occupiedLabIds.has(labFilter as any)
+                        : occupiedLabIds.size < Math.max(1, activeLabsCount)
 
-                      {/* Bottom Row: Faculty & Action Hint */}
-                      <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800/80 text-xs">
-                        <span className="text-zinc-600 dark:text-zinc-400 font-medium">
-                          {activeSub ? (
-                            <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                              {activeSub.substitute_teacher_name} (Proxy)
+                    return (
+                      <div
+                        key={slot.id}
+                        className={`grid grid-cols-[60px_1fr] sm:grid-cols-[68px_1fr] items-stretch transition-colors ${
+                          isLiveSlot ? 'bg-emerald-500/5' : ''
+                        }`}
+                      >
+                        {/* Left Column: Concise Period Name & Compact Time */}
+                        <div className="flex flex-col items-center justify-center text-center border-r border-zinc-200 dark:border-zinc-800 px-1 sm:px-1.5 py-2 bg-zinc-50/60 dark:bg-zinc-900/50">
+                          <div className="flex items-center justify-center gap-1 w-full">
+                            <span
+                              className={`text-[9.5px] sm:text-[10.5px] font-heading font-extrabold leading-tight truncate ${
+                                isLiveSlot
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : isOccupied
+                                    ? 'text-zinc-900 dark:text-zinc-100'
+                                    : 'text-zinc-500 dark:text-zinc-400'
+                              }`}
+                            >
+                              {slotDisplayName}
                             </span>
-                          ) : (
-                            session.teacher
+                            {isLiveSlot && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+                            )}
+                          </div>
+                          {(() => {
+                            const cleanTimes = (slot.label || '')
+                              .replace(/\s*(AM|PM)\b/gi, '')
+                              .split(/\s*[-\u2013]\s*/)
+                              .map((t) => t.trim())
+                              .filter(Boolean)
+                            if (cleanTimes.length >= 2) {
+                              return (
+                                <span className="flex flex-col items-center text-[8.5px] sm:text-[9.5px] font-mono text-zinc-500 dark:text-zinc-400 leading-[1.15] tracking-tight mt-0.5 tabular-nums">
+                                  <span>{cleanTimes[0]}</span>
+                                  <span>{cleanTimes[1]}</span>
+                                </span>
+                              )
+                            }
+                            return (
+                              <span className="text-[8.5px] sm:text-[9.5px] font-mono text-zinc-500 dark:text-zinc-400 leading-[1.15] tracking-tight mt-0.5 tabular-nums">
+                                {cleanTimes[0] || slot.label}
+                              </span>
+                            )
+                          })()}
+                        </div>
+
+                        {/* Right Column: Max-Width Capped Session Cards + Far-Right Quick "+" Button */}
+                        <div className="min-w-0 flex items-center justify-between gap-1 px-1 py-1.5 min-h-[58px]">
+                          <div className="flex-1 min-w-0 flex flex-wrap justify-center items-center gap-1">
+                            {slotSessions.map((session) => {
+                              const activeSub = getSubForSession(session.id, dayDateInfo?.dateStr || '')
+                              const isSkipped = Boolean(session.isSkipped || session.status === 'skipped')
+                              const isRequested = session.status === 'requested'
+                              const isHighlighted = isSessionHighlighted(session)
+                              const isTargetFocus = Boolean(focusSlotId && session.id === focusSlotId)
+                              const labCode = getLabDisplayCode(session.labKey, session.labCode, session.lab)
+
+                              const cardSurface = isSkipped
+                                ? 'rounded-lg border-[1.5px] border-dashed border-zinc-400 dark:border-zinc-600 bg-zinc-100/90 dark:bg-zinc-900/90 grayscale opacity-65'
+                                : isRequested
+                                  ? `rounded-lg border-[1.5px] border-dashed border-amber-500 bg-amber-50/90 dark:bg-amber-950/50 shadow-[0_0_12px_rgba(245,158,11,0.2)] ${
+                                      isTargetFocus ? 'ring-2 ring-indigo-500 animate-pulse' : 'ring-1 ring-amber-500/35'
+                                    }`
+                                  : session.labKey === 'chem'
+                                    ? 'rounded-lg border border-l-[3px] border-rose-500/40 border-l-rose-500 bg-rose-950/15 dark:bg-rose-950/30'
+                                    : session.labKey === 'phys'
+                                      ? 'rounded-lg border border-l-[3px] border-cyan-500/40 border-l-cyan-500 bg-cyan-950/15 dark:bg-cyan-950/30'
+                                      : session.labKey === 'bio'
+                                        ? 'rounded-lg border border-l-[3px] border-emerald-500/40 border-l-emerald-500 bg-emerald-950/15 dark:bg-emerald-950/30'
+                                        : 'rounded-lg border border-l-[3px] border-sky-500/40 border-l-sky-500 bg-sky-50/70 dark:bg-sky-950/25'
+
+                              return (
+                                <div
+                                  key={`${slot.id}-${session.id}`}
+                                  onClick={() => openActionModal(session, 'log', dayDateInfo?.dateStr)}
+                                  className={`flex-1 basis-[86px] max-w-[134px] sm:max-w-[154px] px-1.5 py-1.5 cursor-pointer active:scale-[0.98] transition-all min-w-0 ${cardSurface} ${!isHighlighted ? 'opacity-25 grayscale-[30%] hover:opacity-90' : ''}`}
+                                >
+                                  {/* Row 1: Subject Code + Status/Class Badge */}
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-heading font-extrabold text-[11px] text-zinc-950 dark:text-white truncate">
+                                      {session.subjectCode || session.subjectTitle}
+                                    </span>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {isRequested && (
+                                        <span className="px-1 py-0.2 rounded text-[8px] font-sans bg-amber-500 text-white font-bold">
+                                          PEND
+                                        </span>
+                                      )}
+                                      <span className="px-1 py-0.2 rounded text-[9px] font-bold bg-zinc-200/80 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-300/60 dark:border-zinc-700/70">
+                                        {formatGradeBadge(session.grade)}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* Row 2: Teacher + Lab Pill */}
+                                  <div className="flex items-center justify-between gap-1 mt-1 pt-1 border-t border-zinc-200/50 dark:border-zinc-800/70">
+                                    <span className="text-[10px] text-zinc-600 dark:text-zinc-300 truncate">
+                                      {activeSub ? activeSub.substitute_teacher_name : session.teacher}
+                                    </span>
+                                    <span className="px-1 py-0.2 rounded text-[8.5px] font-mono font-bold uppercase bg-zinc-100 dark:bg-zinc-800/90 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 shrink-0">
+                                      {labCode}
+                                    </span>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+
+                          {/* Far-Right Pinned "+" Quick-Book Button */}
+                          {(!isOccupied || hasAvailableLab) && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(mobileDayKey, slot.id)}
+                              title={currentUser?.role === 'teacher' ? `Request ${slotDisplayName}` : `Book ${slotDisplayName}`}
+                              aria-label={currentUser?.role === 'teacher' ? `Request ${slotDisplayName}` : `Book ${slotDisplayName}`}
+                              className="ml-auto shrink-0 h-6 w-6 inline-flex items-center justify-center rounded-md text-zinc-400 dark:text-zinc-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <span className="font-mono text-[19px] font-light leading-none select-none">+</span>
+                            </button>
                           )}
-                        </span>
-                        <span className="text-indigo-600 dark:text-indigo-400 font-semibold text-[11px]">
-                          Tap to Manage &rarr;
-                        </span>
+                        </div>
                       </div>
+                    )
+                  })}
+                </div>
+
+                {/* Any unmapped ad-hoc sessions */}
+                {unmappedSessions.map((session) => (
+                  <div
+                    key={session.id}
+                    onClick={() => openActionModal(session, 'log', dayDateInfo?.dateStr)}
+                    className="rounded-lg border border-l-[3px] border-indigo-500/40 border-l-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/35 px-2.5 py-2 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-heading font-extrabold text-xs text-zinc-950 dark:text-white truncate">
+                        {session.subjectCode || session.subjectTitle}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-zinc-200/80 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200">
+                        {formatGradeBadge(session.grade)}
+                      </span>
                     </div>
-                  )
-                })}
+                    <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-zinc-600 dark:text-zinc-300">
+                      <span className="truncate">{session.teacher} • {formatRangeTo12Hour(session.timeSlot)}</span>
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase bg-zinc-100 dark:bg-zinc-800">
+                        {getLabDisplayCode(session.labKey, session.labCode, session.lab)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )
           })()}
@@ -661,7 +813,7 @@ export default function AdvancedCalendar({
               style={{ gridTemplateColumns: `repeat(${activeSlots.length || 10}, minmax(0, 1fr))` }}
             >
               {activeSlots.map((slot) => {
-                const isBreak = slot.id === 'break' || slot.id?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('recess')
+                const isBreak = Boolean((slot as any).isBreak) || slot.name?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('recess')
                 const isSlotActive = weekOffset === 0 && activeSlotId === slot.id
 
                 return (
@@ -992,7 +1144,7 @@ export default function AdvancedCalendar({
                         {/* Background Grid Cells */}
                         {activeSlots.map((slot, slotIdx) => {
                           const isSlotActive = isToday && activeSlotId === slot.id
-                          const isBreak = slot.id === 'break' || slot.id?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('recess')
+                          const isBreak = Boolean((slot as any).isBreak) || slot.name?.toLowerCase().includes('break') || slot.name?.toLowerCase().includes('recess')
                           const isOccupiedOnTrack0 = trackOccupancy[0].has(slotIdx)
                           const isOccupiedOnTrack1 = trackOccupancy[1] ? trackOccupancy[1].has(slotIdx) : false
                           const isSlotOccupied = isOccupiedOnTrack0 || isOccupiedOnTrack1
