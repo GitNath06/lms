@@ -95,6 +95,30 @@ function formatNotificationCard(n: LabNotificationRecord): FormattedNotifMeta {
     .replace(/,?\s*Department:\s*[^)]+/i, '')
     .trim()
 
+    const isSchedDeleted = cat === 'schedule_deleted' || /session deleted/i.test(rawTitle)
+  const isSchedRescheduled = cat === 'schedule_rescheduled' || /session rescheduled|session reassigned/i.test(rawTitle)
+  if (isSchedDeleted || isSchedRescheduled) {
+    const ackSuffix = n.acknowledged_at
+      ? ' • Acknowledged'
+      : n.requires_ack
+      ? ' • Ack Required'
+      : ''
+    return {
+      kind: isSchedDeleted ? 'critical' : 'request',
+      isCriticalSection: isSchedDeleted || Boolean(n.requires_ack && !n.acknowledged_at),
+      badge: (isSchedDeleted ? 'DELETED' : 'RESCHEDULED') + ackSuffix,
+      shortTitle: rawTitle,
+      shortSummary: rawMsg,
+      actionLabel: 'View Routine',
+      accentBar: isSchedDeleted ? 'bg-rose-500' : 'bg-amber-500',
+      badgeStyle: isSchedDeleted
+        ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
+        : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+      iconBoxStyle: isSchedDeleted
+        ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/70 dark:text-rose-400'
+        : 'bg-amber-100 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400',
+    }
+  }
   const isSlot =
     cat === 'booking_request' ||
     cat === 'booking_approved' ||
@@ -245,26 +269,27 @@ export default function NotificationBell({
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set())
   const [pushSupported, setPushSupported] = useState<boolean>(false)
   const [pushSubscribed, setPushSubscribed] = useState<boolean>(false)
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
-    setPushSupported(supported)
-    if (supported && Notification.permission === 'granted') {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.pushManager.getSubscription())
-        .then((sub) => setPushSubscribed(Boolean(sub)))
-        .catch(() => {})
-    }
-  }, [])
+  const [showPushAutoPrompt, setShowPushAutoPrompt] = useState<boolean>(false)
+  const [pushErrorHint, setPushErrorHint] = useState<string | null>(null)
+  const autoPromptAttemptedRef = useRef<boolean>(false)
 
   const handleEnableMobilePush = async () => {
     try {
+      setPushErrorHint(null)
       const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-      if (!vapidPublicKey) return
+      if (!vapidPublicKey) {
+        setPushErrorHint('Missing NEXT_PUBLIC_VAPID_PUBLIC_KEY in .env.local (restart dev server).')
+        return
+      }
       const perm = await Notification.requestPermission()
-      if (perm !== 'granted') return
+      if (perm !== 'granted') {
+        if (perm === 'denied') {
+          setPushErrorHint('Notifications are blocked in browser site settings.')
+        }
+        return
+      }
 
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
       const reg = await navigator.serviceWorker.ready
       const padding = '='.repeat((4 - (vapidPublicKey.length % 4)) % 4)
       const base64 = (vapidPublicKey + padding).replace(/-/g, '+').replace(/_/g, '/')
@@ -272,21 +297,86 @@ export default function NotificationBell({
       const applicationServerKey = new Uint8Array(rawData.length)
       for (let i = 0; i < rawData.length; ++i) applicationServerKey[i] = rawData.charCodeAt(i)
 
-      const subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey,
-      })
+      let subscription = await reg.pushManager.getSubscription()
+      if (!subscription) {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey,
+        })
+      }
 
-      await fetch('/api/push/subscribe', {
+      const res = await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription }),
+        body: JSON.stringify({ subscription: subscription.toJSON ? subscription.toJSON() : subscription }),
       })
-      setPushSubscribed(true)
-    } catch (e) {
+      if (res.ok) {
+        setPushSubscribed(true)
+        setShowPushAutoPrompt(false)
+        setPushErrorHint(null)
+      } else {
+        setPushErrorHint('Could not save push subscription on server.')
+      }
+    } catch (e: any) {
       console.warn('Mobile push registration failed:', e)
+      setPushErrorHint(
+        e?.name === 'AbortError'
+          ? 'Push service blocked (in Brave, enable "Use Google services for push messaging" in Privacy settings).'
+          : e?.message || 'Push registration failed.'
+      )
     }
   }
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+    setPushSupported(supported)
+    if (!supported) return
+
+    if (Notification.permission === 'granted') {
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/' })
+        .catch(() => null)
+        .then(() => navigator.serviceWorker.ready)
+        .then((reg) => reg.pushManager.getSubscription())
+        .then(async (sub) => {
+          if (!sub) {
+            setShowPushAutoPrompt(true)
+            await handleEnableMobilePush()
+            return
+          }
+          setPushSubscribed(true)
+          setShowPushAutoPrompt(false)
+          await fetch('/api/push/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub }),
+          }).catch(() => {})
+        })
+        .catch(() => setShowPushAutoPrompt(true))
+      return
+    }
+
+    if (Notification.permission === 'default') {
+      const dismissed = sessionStorage.getItem('lmr_push_prompt_dismissed') === '1'
+      if (!dismissed) {
+        setShowPushAutoPrompt(true)
+      }
+
+      const triggerOnFirstClick = () => {
+        if (autoPromptAttemptedRef.current) return
+        if (Notification.permission !== 'default') return
+        autoPromptAttemptedRef.current = true
+        handleEnableMobilePush()
+      }
+
+      // Trigger native browser permission dialog on the user's very first click/tap
+      window.addEventListener('click', triggerOnFirstClick, { capture: true })
+      return () => {
+        window.removeEventListener('click', triggerOnFirstClick, { capture: true })
+      }
+    }
+  }, [])
 
   const [liveToast, setLiveToast] = useState<{
     incident: LabIncidentRecord
@@ -357,7 +447,8 @@ export default function NotificationBell({
       if (role === 'super_admin') return notif.target_role === 'super_admin' || notif.target_role === 'all'
       if (role === 'hod') return notif.target_role === 'hod' || notif.target_role === 'all'
       if (role === 'lab_incharge') return notif.target_role === 'lab_incharge' || notif.target_role === 'all'
-      if (role === 'teacher') return notif.target_role === 'teacher' || notif.target_role === 'all'
+      if (role === 'lab_assistant') return (notif.target_role as string) === 'lab_assistant' || notif.target_role === 'all'
+      if (role === 'teacher') return notif.target_role === 'all'
       return false
     })
   }, [notifications, currentUserRole, currentUserId])
@@ -557,6 +648,68 @@ export default function NotificationBell({
           </span>
         )}
       </button>
+
+      {/* Automatic Push Notification Permission Prompt */}
+      {mounted && pushSupported && !pushSubscribed && showPushAutoPrompt && (
+        <div
+          role="region"
+          aria-label="Enable push notifications"
+          className="fixed bottom-20 sm:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-[95] sm:w-[370px] rounded-2xl bg-zinc-950/95 dark:bg-[#12141C]/95 backdrop-blur-md text-white p-3.5 border border-emerald-500/35 shadow-[0_14px_36px_-8px_rgba(0,0,0,0.7)] animate-in slide-in-from-bottom-3 fade-in duration-300 font-sans"
+        >
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5">
+              <Bell className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-white tracking-tight">
+                Enable Instant Push Alerts
+              </p>
+              <p className="text-[11px] text-zinc-400 leading-relaxed mt-0.5">
+                Get real-time slot booking requests, approvals, and lab alerts even when the app is closed.
+              </p>
+              {pushErrorHint && (
+                <p className="text-[10.5px] text-amber-400 leading-snug mt-1">
+                  {pushErrorHint}
+                </p>
+              )}
+              <div className="flex items-center gap-2 mt-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleEnableMobilePush()}
+                  className="h-7 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  Allow Alerts
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPushAutoPrompt(false)
+                    try {
+                      sessionStorage.setItem('lmr_push_prompt_dismissed', '1')
+                    } catch {}
+                  }}
+                  className="h-7 px-2.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 text-[11px] font-medium transition-colors cursor-pointer"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPushAutoPrompt(false)
+                try {
+                  sessionStorage.setItem('lmr_push_prompt_dismissed', '1')
+                } catch {}
+              }}
+              className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label="Close notification prompt"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Live Category-Aware Toast Pop-up */}
       {liveToast && (() => {

@@ -1,3 +1,4 @@
+import ScheduleChangeAckModal from '@/components/layout/schedule-change-ack-modal'
 import Link from 'next/link'
 import { FlaskConical, Command, LogOut } from 'lucide-react'
 import ThemeToggle from '@/components/ui/theme-toggle'
@@ -113,7 +114,8 @@ export default async function DashboardLayout({
           <HistoricalArchiveShield />
 
           {/* Page Content with safe padding for persistent mobile dock */}
-          <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-28 md:pb-8 bg-canvas print:p-0 print:m-0 print:bg-white print:overflow-visible print:block">
+          <ScheduleChangeAckModal currentUserId={profile?.id || null} currentUserRole={profile?.role || null} />
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-28 md:pb-8 bg-canvas print:p-0 print:m-0 print:bg-white print:overflow-visible print:block">
             <PendingVerificationBanner profile={profile} />
             {children}
           </main>

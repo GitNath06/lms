@@ -1,4 +1,6 @@
-﻿import { getPgPool } from '@/lib/db'
+import { getPgPool } from '@/lib/db'
+import { createClient } from '@/lib/supabase/server'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 
 export interface PushNotificationPayload {
   title: string
@@ -7,6 +9,7 @@ export interface PushNotificationPayload {
   tag?: string
   category?: string
   requiresAck?: boolean
+  notificationId?: string | null
 }
 
 async function getWebPushClient() {
@@ -25,61 +28,75 @@ async function getWebPushClient() {
   }
 }
 
-export async function sendWebPushToUsers(
-  userIds: string[],
-  payload: PushNotificationPayload
-) {
-  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)))
-  if (uniqueIds.length === 0) return
-
+export async function sendWebPushToAllDevices(payload: PushNotificationPayload) {
   const webpush = await getWebPushClient()
   if (!webpush) return
+
+  let subs: Array<{ endpoint: string; p256dh: string; auth: string }> = []
 
   try {
     const pool = getPgPool()
     const res = await pool.query(
-      `SELECT id, endpoint, p256dh, auth
-       FROM public.push_subscriptions
-       WHERE user_id = ANY($1::uuid[]);`,
-      [uniqueIds]
+      'SELECT DISTINCT ON (endpoint) endpoint, p256dh, auth FROM public.push_subscriptions ORDER BY endpoint, updated_at DESC;'
     )
+    subs = res.rows || []
+  } catch (e) {
+    console.warn('[WebPush] PG device lookup failed, trying Supabase:', e)
+    if (isSupabaseConfigured()) {
+      try {
+        const supabase = await createClient()
+        const { data } = await (supabase as any)
+          .from('push_subscriptions')
+          .select('endpoint, p256dh, auth')
+        const seen = new Set<string>()
+        for (const row of data || []) {
+          if (row?.endpoint && !seen.has(row.endpoint)) {
+            seen.add(row.endpoint)
+            subs.push(row)
+          }
+        }
+      } catch {}
+    }
+  }
 
-    for (const sub of res.rows) {
+  if (subs.length === 0) return
+
+  const serialized = JSON.stringify(payload)
+  await Promise.allSettled(
+    subs.map(async (sub) => {
       try {
         await webpush.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
-          JSON.stringify(payload)
+          serialized,
+          { TTL: 3600, urgency: 'high' }
         )
       } catch (err: any) {
         if (err?.statusCode === 404 || err?.statusCode === 410) {
-          await pool.query(`DELETE FROM public.push_subscriptions WHERE id = $1;`, [sub.id])
+          try {
+            const pool = getPgPool()
+            await pool.query('DELETE FROM public.push_subscriptions WHERE endpoint = $1;', [sub.endpoint])
+          } catch {}
+        } else {
+          console.warn('[WebPush] sendNotification failed:', err?.statusCode || err?.message)
         }
       }
-    }
-  } catch (e) {
-    console.warn('[WebPush] Delivery skipped:', e)
-  }
+    })
+  )
+}
+
+export async function sendWebPushToUsers(
+  _userIds: string[],
+  payload: PushNotificationPayload
+) {
+  await sendWebPushToAllDevices(payload)
 }
 
 export async function sendWebPushToRoles(
-  roles: string[],
+  _roles: string[],
   payload: PushNotificationPayload
 ) {
-  if (roles.length === 0) return
-  try {
-    const pool = getPgPool()
-    const res = await pool.query(
-      `SELECT id FROM public.profiles
-       WHERE role = ANY($1::text[])
-         AND COALESCE(approval_status, 'approved') = 'approved';`,
-      [roles]
-    )
-    const userIds = res.rows.map((r: any) => r.id)
-    await sendWebPushToUsers(userIds, payload)
-  } catch (e) {
-    console.warn('[WebPush] Role lookup failed:', e)
-  }
+  await sendWebPushToAllDevices(payload)
 }
