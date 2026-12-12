@@ -296,7 +296,7 @@ export function useIncidentState() {
       if (typeof window !== 'undefined' && navigator.onLine) {
         loadRemoteData()
       }
-    }, 12000)
+    }, 5000)
 
     if (isSupabaseConfigured()) {
       try {
@@ -304,6 +304,10 @@ export function useIncidentState() {
         const channelName = `incidents-feed-${Math.random().toString(36).substring(2, 8)}`
         const channel = supabase
           .channel(channelName)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'schedules' }, () => {
+            invalidateCacheByPrefix('notifications')
+            loadRemoteData()
+          })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_incidents' }, () => {
             invalidateCacheByPrefix('incidents')
             loadRemoteData()
@@ -455,6 +459,7 @@ export function useIncidentState() {
         id: `notif-${recordId}-teacher`,
         incident_id: recordId,
         target_role: 'teacher',
+        target_user_id: (data as any).reported_by_id || null,
         target_lab_id: data.lab_id,
         title: `Incident Report Submitted: ${data.title}`,
         message: `Your report for ${data.equipment_name || data.title} has been logged in ${labName} and queued for Lab In-Charge triage.`,

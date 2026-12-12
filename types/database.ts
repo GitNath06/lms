@@ -904,6 +904,10 @@ export interface Database {
           default_severity: 'low' | 'medium' | 'high' | 'critical'
           is_active: boolean
           sort_order: number
+          channel: 'student_terminal' | 'lab_incident' | 'both'
+          target_labs: string[]
+          description: string | null
+          quick_items: string[]
           created_at: string
           updated_at: string
         }
@@ -916,6 +920,10 @@ export interface Database {
           default_severity?: 'low' | 'medium' | 'high' | 'critical'
           is_active?: boolean
           sort_order?: number
+          channel?: 'student_terminal' | 'lab_incident' | 'both'
+          target_labs?: string[]
+          description?: string | null
+          quick_items?: string[]
           created_at?: string
           updated_at?: string
         }
@@ -928,6 +936,10 @@ export interface Database {
           default_severity?: 'low' | 'medium' | 'high' | 'critical'
           is_active?: boolean
           sort_order?: number
+          channel?: 'student_terminal' | 'lab_incident' | 'both'
+          target_labs?: string[]
+          description?: string | null
+          quick_items?: string[]
           created_at?: string
           updated_at?: string
         }

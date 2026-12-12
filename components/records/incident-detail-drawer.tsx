@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { IncidentRecordItem } from '@/types/records'
 import { updateIncidentWorkflow } from '@/app/actions/records'
-import { getStudentsByClass } from '@/app/actions/students'
+import { getStudentsByClass, lookupStudentsByRollsAction } from '@/app/actions/students'
 import type { StudentWithEnrollment } from '@/lib/types/students'
 import { useInfrastructureState } from '@/hooks/use-infrastructure-state'
 import { Badge } from '@/components/ui/badge'
@@ -78,15 +78,15 @@ export default function IncidentDetailDrawer({
       setShowEscalateInput(false)
       setErrorMessage(null)
 
-      if (incident.class_id && incident.student_rolls) {
-        getStudentsByClass({ classId: incident.class_id }).then((res) => {
-          if (res.success && res.data) {
-            const rolls = (incident.student_rolls || '')
-              .split(/[,&]/)
-              .map((s) => parseInt(s.replace(/\D/g, ''), 10))
-              .filter((n) => Number.isFinite(n) && n > 0)
-            const matched = res.data.filter((s) => rolls.includes(s.roll_number))
-            setInvolvedStudents(matched)
+      const classRef = incident.class_id || incident.batch_name
+      if ((incident as any).involved_students && Array.isArray((incident as any).involved_students) && (incident as any).involved_students.length > 0) {
+        setInvolvedStudents((incident as any).involved_students)
+      } else if (classRef && incident.student_rolls) {
+        lookupStudentsByRollsAction({ classIdOrName: classRef, rollsInput: incident.student_rolls }).then((res) => {
+          if (res.success && res.students) {
+            setInvolvedStudents(res.students as any)
+          } else {
+            setInvolvedStudents([])
           }
         })
       } else {
@@ -313,16 +313,18 @@ export default function IncidentDetailDrawer({
 
             <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-800">
               <span className="text-[10px] font-mono text-zinc-400 uppercase">Period / Date</span>
-              <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 truncate flex items-center gap-1.5">
-                <Calendar className="h-3 w-3 text-amber-500" />
-                <span>
-                  {incident.session_label ||
-                    ((incident.date as unknown) instanceof Date
-                      ? (incident.date as unknown as Date).toISOString().split('T')[0]
-                      : typeof incident.date === 'string'
-                      ? (incident.date.includes('T') ? incident.date.split('T')[0] : incident.date)
-                      : String(incident.date || '—'))}
-                </span>
+              <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 flex items-start gap-1.5 leading-snug">
+                <Calendar className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div>{incident.session_label || 'Practical Session'}</div>
+                  {incident.date && (
+                    <div className="text-[10px] font-mono font-normal text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      {typeof incident.date === 'string'
+                        ? (incident.date.includes('T') ? incident.date.split('T')[0] : incident.date)
+                        : String(incident.date)}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -396,7 +398,7 @@ export default function IncidentDetailDrawer({
                 </div>
               ) : (
                 <p className="text-[11px] text-zinc-500 font-mono">
-                  Identified roll(s): {incident.student_rolls}
+                  Roll {incident.student_rolls} {incident.batch_name ? `(No matching student profile in ${incident.batch_name} roster)` : ''}
                 </p>
               )}
             </div>
@@ -414,13 +416,13 @@ export default function IncidentDetailDrawer({
               </div>
               <div
                 onClick={() => setLightboxUrl(incident.photo_url!)}
-                className="relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-900 cursor-pointer group h-44 w-full flex items-center justify-center shadow-2xs"
+                className="relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-950 cursor-pointer group min-h-44 max-h-72 w-full flex items-center justify-center shadow-2xs"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={incident.photo_url}
                   alt="Incident Evidence"
-                  className="w-full h-44 max-h-44 object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                  className="w-full max-h-72 object-contain group-hover:scale-[1.01] transition-transform duration-200"
                 />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-medium">
                   <Maximize2 className="h-4 w-4" />

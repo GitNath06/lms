@@ -107,6 +107,7 @@ export async function getWorkstationBoardData(targetLabId: string = 'comp'): Pro
     .from('issue_categories')
     .select('*')
     .eq('is_active', true)
+    .in('channel', ['student_terminal', 'both'])
     .order('sort_order', { ascending: true })
 
   if (catErr) {
@@ -328,6 +329,8 @@ export async function updateWorkstationPositions(
 
     await client.query('COMMIT')
     revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     revalidatePath('/computer-lab')
     revalidatePath('/maintenance')
     revalidatePath('/maintenance/workstations')
@@ -372,6 +375,8 @@ export async function createWorkstation(
       ]
     )
     revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     revalidatePath('/computer-lab')
     revalidatePath('/maintenance')
     revalidatePath('/maintenance/workstations')
@@ -443,6 +448,8 @@ export async function updateWorkstation(
     }
 
     revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     revalidatePath('/computer-lab')
     revalidatePath('/maintenance')
     revalidatePath('/maintenance/workstations')
@@ -533,6 +540,8 @@ export async function deleteWorkstation(
     })
 
     revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     revalidatePath('/computer-lab')
     revalidatePath('/maintenance')
     revalidatePath('/maintenance/workstations')
@@ -1176,6 +1185,8 @@ export async function reorderIssueCategories(
     }
     await client.query('COMMIT')
     revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     revalidatePath('/maintenance')
     revalidatePath('/computer-lab')
     return { success: true }
@@ -1208,9 +1219,19 @@ export async function manageIssueCategory(
     }
 
     try {
+      const targetLabs = Array.isArray(payload.target_labs) && payload.target_labs.length > 0
+        ? payload.target_labs
+        : ['all']
+      const quickItems = Array.isArray(payload.quick_items)
+        ? payload.quick_items.map((item) => String(item).trim()).filter(Boolean)
+        : []
+
       const { rows } = await pool.query<IssueCategoryRow>(
-        `INSERT INTO public.issue_categories (name, type, color, icon, default_severity, is_active, sort_order)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO public.issue_categories (
+           name, type, color, icon, default_severity, is_active, sort_order,
+           channel, target_labs, description, quick_items
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10, $11::text[])
          RETURNING *`,
         [
           payload.name.trim(),
@@ -1220,10 +1241,16 @@ export async function manageIssueCategory(
           payload.default_severity || 'medium',
           payload.is_active !== undefined ? payload.is_active : true,
           payload.sort_order ?? 0,
+          payload.channel || 'lab_incident',
+          targetLabs,
+          payload.description?.trim() || null,
+          quickItems,
         ]
       )
 
       revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
       revalidatePath('/maintenance')
       revalidatePath('/maintenance/workstations')
       return { success: true, data: rows[0] }
@@ -1267,8 +1294,24 @@ export async function manageIssueCategory(
         values.push(payload.is_active)
       }
       if (payload.sort_order !== undefined) {
-        updates.push(`sort_order = $${idx++}`)
+        updates.push(`sort_order = ${idx++}`)
         values.push(payload.sort_order)
+      }
+      if (payload.channel !== undefined) {
+        updates.push(`channel = ${idx++}`)
+        values.push(payload.channel)
+      }
+      if (payload.target_labs !== undefined) {
+        updates.push(`target_labs = ${idx++}::text[]`)
+        values.push(Array.isArray(payload.target_labs) && payload.target_labs.length > 0 ? payload.target_labs : ['all'])
+      }
+      if (payload.description !== undefined) {
+        updates.push(`description = ${idx++}`)
+        values.push(payload.description?.trim() || null)
+      }
+      if (payload.quick_items !== undefined) {
+        updates.push(`quick_items = ${idx++}::text[]`)
+        values.push(Array.isArray(payload.quick_items) ? payload.quick_items.map((i) => String(i).trim()).filter(Boolean) : [])
       }
 
       updates.push(`updated_at = NOW()`)
@@ -1287,6 +1330,8 @@ export async function manageIssueCategory(
       }
 
       revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
       revalidatePath('/maintenance')
       revalidatePath('/maintenance/workstations')
       return { success: true, data: rows[0] }
@@ -1323,6 +1368,8 @@ export async function manageIssueCategory(
       }
 
       revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
       revalidatePath('/maintenance')
       revalidatePath('/maintenance/workstations')
       return { success: true }
@@ -1746,6 +1793,8 @@ export async function resetWorkstationHardwareLock(
       revalidatePath('/computer-lab')
       revalidatePath('/maintenance')
       revalidatePath('/admin')
+      revalidatePath('/dashboard')
+      revalidatePath('/schedules')
     } catch {
       // Gracefully ignored when running in script/test execution context
     }

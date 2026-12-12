@@ -21,6 +21,7 @@ import {
   Maximize2,
 } from 'lucide-react'
 import { LabIncidentRecord, useIncidentState } from '@/hooks/use-incident-state'
+import { lookupStudentsByRollsAction, type LookedUpStudentRoll } from '@/app/actions/students'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -46,10 +47,26 @@ export default function IncidentDrawer({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [involvedStudents, setInvolvedStudents] = useState<LookedUpStudentRoll[]>([])
 
   useEffect(() => {
     setMounted(true)
   }, [])
+
+  useEffect(() => {
+    if (!incident) {
+      setInvolvedStudents([])
+      return
+    }
+    const classRef = (incident as any).class_id || incident.batch_name
+    if (classRef && incident.student_rolls) {
+      lookupStudentsByRollsAction({ classIdOrName: classRef, rollsInput: incident.student_rolls })
+        .then((res) => setInvolvedStudents(res.success && res.students ? res.students : []))
+        .catch(() => setInvolvedStudents([]))
+    } else {
+      setInvolvedStudents([])
+    }
+  }, [incident])
 
   if (!isOpen || !incident || !mounted) return null
 
@@ -203,9 +220,14 @@ export default function IncidentDrawer({
 
             <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/50 dark:border-zinc-800">
               <span className="text-[10px] font-mono text-zinc-400 uppercase">Period / Date</span>
-              <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 truncate flex items-center gap-1.5">
-                <Calendar className="h-3 w-3 text-amber-500" />
-                <span>{incident.session_label || incident.date}</span>
+              <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 mt-0.5 flex items-start gap-1.5 leading-snug">
+                <Calendar className="h-3.5 w-3.5 text-amber-500 shrink-0 mt-0.5" />
+                <div>
+                  <div>{incident.session_label || 'Practical Session'}</div>
+                  {incident.date && (
+                    <div className="text-[10px] font-mono font-normal text-zinc-400 mt-0.5">{incident.date}</div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -217,7 +239,7 @@ export default function IncidentDrawer({
             </div>
 
             <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/50 dark:border-zinc-800">
-              <span className="text-[10px] font-mono text-zinc-400 uppercase">Supervising Faculty</span>
+              <span className="text-[10px] font-mono text-zinc-400 uppercase">Reported By / Faculty</span>
               <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5 mt-0.5 truncate">
                 <UserCheck className="h-3 w-3 text-emerald-500" />
                 <span className="truncate">{incident.subject_teacher_name}</span>
@@ -240,11 +262,38 @@ export default function IncidentDrawer({
               {incident.resolution_notes || incident.title}
             </p>
             {incident.student_rolls && (
-              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center gap-2 text-[11px]">
-                <span className="text-zinc-400 font-bold uppercase">Involved Student Roll(s):</span>
-                <span className="font-bold text-zinc-800 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded">
-                  {incident.student_rolls}
-                </span>
+              <div className="pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-400 font-bold uppercase">Involved / Responsible Student(s)</span>
+                  <span className="font-mono font-bold text-zinc-800 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 rounded">
+                    Roll: {incident.student_rolls}
+                  </span>
+                </div>
+                {involvedStudents.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {involvedStudents.map((st) => (
+                      <div key={st.student_id} className="flex items-center gap-2.5 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-2 rounded-xl">
+                        <div className="h-9 w-9 rounded-full overflow-hidden bg-zinc-800 flex items-center justify-center shrink-0">
+                          {st.photo_url ? (
+                            <img src={st.photo_url} alt={st.full_name} className="h-full w-full object-cover" />
+                          ) : (
+                            <span className="text-xs font-bold text-indigo-300">{st.full_name.slice(0, 1).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-zinc-900 dark:text-white">{st.full_name}</div>
+                          <div className="text-[10px] font-mono text-zinc-400">
+                            Roll {st.roll_number} {st.section ? `• Sec ${st.section}` : ''} • {incident.batch_name}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] font-mono text-zinc-500">
+                    Roll {incident.student_rolls} {incident.batch_name ? `(No matching student profile in ${incident.batch_name} roster)` : ''}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -261,13 +310,13 @@ export default function IncidentDrawer({
               </div>
               <div
                 onClick={() => setLightboxUrl(incident.photo_url!)}
-                className="relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-900 cursor-pointer group h-44 w-full flex items-center justify-center shadow-2xs"
+                className="relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-950 cursor-pointer group min-h-44 max-h-72 w-full flex items-center justify-center shadow-2xs"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={incident.photo_url}
                   alt="Incident Evidence"
-                  className="w-full h-44 max-h-44 object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                  className="w-full max-h-72 object-contain group-hover:scale-[1.01] transition-transform duration-200"
                 />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-medium">
                   <Maximize2 className="h-4 w-4" />

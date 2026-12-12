@@ -94,6 +94,7 @@ export default function IncidentRecordsTable({
   onRecordUpdated,
   isLoading = false,
 }: IncidentRecordsTableProps) {
+  const isPrivilegedStaff = ['super_admin', 'lab_incharge', 'hod', 'admin'].includes(userRole)
   const [isExporting, setIsExporting] = useState(false)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [colMenuOpen, setColMenuOpen] = useState(false)
@@ -494,7 +495,8 @@ export default function IncidentRecordsTable({
             )}
           </div>
 
-          {/* Export Toolbar with Full-Dataset Tooltip (Hidden on Mobile) */}
+          {/* Export Toolbar with Full-Dataset Tooltip (Privileged Staff Only) */}
+          {isPrivilegedStaff && (
           <div
             className="hidden md:flex items-center rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 p-0.5 gap-0.5"
             title="Exports include all matching records, not just this page"
@@ -532,6 +534,7 @@ export default function IncidentRecordsTable({
               <span>Print</span>
             </Button>
           </div>
+          )}
         </div>
       </div>
 
@@ -759,15 +762,17 @@ export default function IncidentRecordsTable({
             <TableHeader className="bg-zinc-50/80 dark:bg-zinc-900/80 border-b border-zinc-200 dark:border-zinc-800 admin-type-table-header text-zinc-600 dark:text-slate-300">
               {/* Single Clean Header Row: Labels with Sort Carets */}
               <TableRow className="hover:bg-transparent">
-                {/* 0. Row Selection Checkbox */}
-                <TableHead className="w-10 px-3 py-2.5 text-center select-none">
-                  <IndeterminateCheckbox
-                    checked={allPageSelected}
-                    indeterminate={isPageIndeterminate}
-                    onChange={togglePageSelectAll}
-                    aria-label="Select all incidents on this page"
-                  />
-                </TableHead>
+                {/* 0. Row Selection Checkbox (Privileged Staff Only) */}
+                {isPrivilegedStaff && (
+                  <TableHead className="w-10 px-3 py-2.5 text-center select-none">
+                    <IndeterminateCheckbox
+                      checked={allPageSelected}
+                      indeterminate={isPageIndeterminate}
+                      onChange={togglePageSelectAll}
+                      aria-label="Select all incidents on this page"
+                    />
+                  </TableHead>
+                )}
 
                 {visibleCols.date_case && (
                   <TableHead
@@ -965,19 +970,21 @@ export default function IncidentRecordsTable({
                         isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/25' : ''
                       }`}
                     >
-                      {/* 0. Row Selection Checkbox */}
-                      <TableCell
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-10 px-3 text-center"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={(e) => toggleRowSelect(inc.id, e as any)}
-                          className="rounded border-zinc-300 dark:border-zinc-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer h-4 w-4"
-                          aria-label={`Select incident case ${caseNum}`}
-                        />
-                      </TableCell>
+                      {/* 0. Row Selection Checkbox (Privileged Staff Only) */}
+                      {isPrivilegedStaff && (
+                        <TableCell
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-10 px-3 text-center"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => toggleRowSelect(inc.id, e as any)}
+                            className="rounded border-zinc-300 dark:border-zinc-700 text-indigo-600 focus:ring-indigo-500 cursor-pointer h-4 w-4"
+                            aria-label={`Select incident case ${caseNum}`}
+                          />
+                        </TableCell>
+                      )}
 
                       {/* Date & Case */}
                       {visibleCols.date_case && (
@@ -1040,6 +1047,11 @@ export default function IncidentRecordsTable({
                                   {inc.circumstances}
                                 </div>
                               )}
+                              {inc.student_rolls && (
+                                <span className="inline-flex items-center mt-1 px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 font-mono text-[10px] font-semibold">
+                                  Roll: {inc.student_rolls}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </TableCell>
@@ -1064,7 +1076,7 @@ export default function IncidentRecordsTable({
                         </TableCell>
                       )}
 
-                      {/* Faculty & Class */}
+                      {/* Faculty & Class + Involved Student(s) */}
                       {visibleCols.teacher_batch && (
                         <TableCell className="whitespace-nowrap">
                           <div className="admin-type-primary-label text-zinc-950 dark:text-white">
@@ -1073,6 +1085,7 @@ export default function IncidentRecordsTable({
                           <div className="admin-type-code-chip text-zinc-500 dark:text-slate-300 mt-0.5">
                             {inc.batch_name ? formatClassCode(inc.batch_name) : 'General Class'}
                           </div>
+
                         </TableCell>
                       )}
 

@@ -158,4 +158,8 @@ export interface IssueCategoryInput {
   default_severity?: 'low' | 'medium' | 'high' | 'critical'
   is_active?: boolean
   sort_order?: number
+  channel?: 'student_terminal' | 'lab_incident' | 'both'
+  target_labs?: string[]
+  description?: string | null
+  quick_items?: string[]
 }

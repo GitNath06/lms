@@ -101,6 +101,13 @@ export interface IncidentRecordItem extends LabIncidentRow {
     full_name: string
     email?: string | null
   } | null
+  involved_students?: Array<{
+    student_id: string
+    roll_number: number
+    full_name: string
+    section?: string | null
+    photo_url?: string | null
+  }>
   time_to_resolve_label: string
   time_to_resolve_hours: number | null
 }

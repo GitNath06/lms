@@ -826,7 +826,7 @@ export async function getIncidentRecords(
 }> {
   try {
     const userCtx = await getCurrentUserContext()
-    const isInstitutionalView = userCtx.isPrivileged || !userCtx.userId || userCtx.userId === 'local-admin' || (filters as any).scope !== 'my_incidents'
+    const isInstitutionalView = Boolean(userCtx.isPrivileged || userCtx.userId === 'local-admin')
     let rawIncidents: any[] = []
     let totalCount = 0
     let dbSuccess = false
@@ -890,8 +890,8 @@ export async function getIncidentRecords(
     const effectiveDateFrom = resolveDateInputToAdStr(filters.date_from) || ayDateFrom
     const effectiveDateTo = resolveDateInputToAdStr(filters.date_to) || ayDateTo
 
-    // 1. First priority: Supabase query
-    if (isSupabaseConfigured()) {
+    // 1. First priority: Supabase query (for institutional views; teachers use PG so reported_by_id=null rows are never hidden by RLS)
+    if (isSupabaseConfigured() && isInstitutionalView) {
       try {
         const supabase = await createClient()
         let query = supabase
@@ -901,8 +901,21 @@ export async function getIncidentRecords(
             labs (id, name, type)
           `, { count: 'exact' })
 
-        if (!isInstitutionalView && userCtx.userId) {
-          query = query.or(`reported_by_id.eq.${userCtx.userId},subject_teacher_name.eq.${userCtx.fullName},reported_by.eq.${userCtx.fullName}`)
+        const bareName = (userCtx.fullName || '').replace(/^(Er\.|Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s*/i, '').trim()
+        const nameCandidates = Array.from(new Set([userCtx.fullName, bareName].filter(Boolean)))
+        if (!isInstitutionalView && (userCtx.userId || nameCandidates.length > 0)) {
+          const orParts: string[] = []
+          if (userCtx.userId) orParts.push(`reported_by_id.eq.${userCtx.userId}`)
+          for (const n of nameCandidates) {
+            const safeN = sanitizePostgrestSearch(n)
+            if (safeN) {
+              orParts.push(`subject_teacher_name.ilike.${safeN}`)
+              orParts.push(`reported_by.ilike.${safeN}`)
+            }
+          }
+          if (orParts.length > 0) {
+            query = query.or(orParts.join(','))
+          }
         }
 
         // WHERE Filters: If selected_ids is provided, query strictly for selected rows
@@ -969,12 +982,12 @@ export async function getIncidentRecords(
           query = query.order(colSpec.dbColumn, { ascending: sortDirection === 'asc' })
         }
 
-        // Universal deterministic tiebreaker (Requirement E)
-        if (sortKey !== 'date' && sortKey !== 'date_case') {
-          query = query.order('date', { ascending: false })
-        }
+        // Universal deterministic tiebreaker: newest reported first
         if (sortKey !== 'created_at') {
           query = query.order('created_at', { ascending: false })
+        }
+        if (sortKey !== 'date' && sortKey !== 'date_case') {
+          query = query.order('date', { ascending: false })
         }
 
         // SQL Pagination (.range)
@@ -985,7 +998,7 @@ export async function getIncidentRecords(
         }
 
         const { data, count, error } = await query
-        if (!error && data) {
+        if (!error && data && (isInstitutionalView || data.length > 0)) {
           rawIncidents = data
           totalCount = typeof count === 'number' ? count : data.length
           dbSuccess = true
@@ -1092,11 +1105,18 @@ export async function getIncidentRecords(
           pgParams.push(effectiveDateTo)
           sql += ` AND i.date <= $${pgParams.length}`
         }
+        if (!isInstitutionalView && userCtx.userId) {
+          pgParams.push(userCtx.userId)
+          const uIdx = pgParams.length
+          pgParams.push(userCtx.fullName || '')
+          const nIdx = pgParams.length
+          sql += ` AND (i.reported_by_id::text = ${uIdx} OR i.subject_teacher_name = ${nIdx} OR i.reported_by = ${nIdx})`
+        }
         if (filters.search && filters.search.trim()) {
           pgParams.push(`%${filters.search.trim()}%`)
-          sql += ` AND (i.title ILIKE $${pgParams.length} OR i.equipment_name ILIKE $${pgParams.length} OR i.resolution_notes ILIKE $${pgParams.length})`
+          sql += ` AND (i.title ILIKE ${pgParams.length} OR i.equipment_name ILIKE ${pgParams.length} OR i.resolution_notes ILIKE ${pgParams.length})`
         }
-        sql += ` ORDER BY i.date DESC, i.created_at DESC`
+        sql += ` ORDER BY i.created_at DESC, i.date DESC`
         const dbRes = await pool.query(sql, pgParams)
         rawIncidents = dbRes.rows
         totalCount = dbRes.rows.length
@@ -1453,17 +1473,20 @@ export async function reportIncidentRecord(payload: {
         is_read: false,
         created_at: new Date().toISOString(),
       },
-      {
-        id: `notif-${incidentId}-teacher`,
-        incident_id: incidentId,
-        target_role: 'teacher',
-        target_lab_id: payload.lab_id,
-        title: `Incident Report Submitted: ${payload.title}`,
-        message: `Your report for ${payload.equipment_name} in ${payload.lab_id.toUpperCase()} Lab has been logged and queued for Lab In-Charge triage.`,
-        severity: 'info',
-        is_read: false,
-        created_at: new Date().toISOString(),
-      },
+      ...(validReportedById
+        ? [{
+            id: `notif-${incidentId}-teacher`,
+            incident_id: incidentId,
+            target_role: 'teacher',
+            target_user_id: validReportedById,
+            target_lab_id: payload.lab_id,
+            title: `Incident Report Submitted: ${payload.title}`,
+            message: `Your report for ${payload.equipment_name} in ${payload.lab_id.toUpperCase()} Lab has been logged and queued for Lab In-Charge triage.`,
+            severity: 'info',
+            is_read: false,
+            created_at: new Date().toISOString(),
+          }]
+        : []),
     ]
     if (isCritical) {
       notifs.push({
@@ -1509,12 +1532,38 @@ export async function reportIncidentRecord(payload: {
       )
 
       await pool.query(`DELETE FROM public.lab_notifications WHERE incident_id = $1`, [incidentId])
+      if (payload.subject_teacher_name) {
+        const bareSubj = payload.subject_teacher_name.replace(/^(Er\.|Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s*/i, '').trim()
+        const subjRes = await pool.query(
+          `SELECT id FROM public.profiles
+           WHERE is_active = TRUE
+             AND (LOWER(TRIM(full_name)) = LOWER(TRIM($1)) OR LOWER(TRIM(full_name)) = LOWER(TRIM($2)))
+           LIMIT 1;`,
+          [payload.subject_teacher_name, bareSubj]
+        )
+        const subjUserId = subjRes.rows[0]?.id || null
+        if (subjUserId && subjUserId !== validReportedById) {
+          notifs.push({
+            id: `notif-${incidentId}-subj-teacher`,
+            incident_id: incidentId,
+            target_role: 'teacher',
+            target_user_id: subjUserId,
+            target_lab_id: payload.lab_id,
+            title: `Lab Session Incident Logged: ${payload.title}`,
+            message: `Incident logged during your ${payload.lab_id.toUpperCase()} Lab session (${payload.batch_name}) by ${userCtx.fullName}.`,
+            severity: isCritical ? 'critical' : 'warning',
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any)
+        }
+      }
+
       for (const n of notifs) {
         await pool.query(
-          `INSERT INTO public.lab_notifications (id, incident_id, target_role, target_lab_id, title, message, severity, is_read, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO public.lab_notifications (id, incident_id, target_role, target_user_id, target_lab_id, title, message, severity, is_read, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING;`,
-          [n.id, n.incident_id, n.target_role, n.target_lab_id, n.title, n.message, n.severity, n.is_read, n.created_at]
+          [n.id, n.incident_id, n.target_role, (n as any).target_user_id || null, n.target_lab_id, n.title, n.message, n.severity, n.is_read, n.created_at]
         )
       }
     } catch (pgErr) {

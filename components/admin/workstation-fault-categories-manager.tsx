@@ -83,7 +83,7 @@ export function WorkstationFaultCategoriesManager({
     try {
       const res = await getIssueCategories()
       if (res.success && res.data) {
-        setCategories(res.data)
+        setCategories(res.data.filter((c) => !c.channel || c.channel === 'student_terminal' || c.channel === 'both'))
       } else {
         triggerToast(`❌ ${res.error || 'Failed to load categories'}`)
       }

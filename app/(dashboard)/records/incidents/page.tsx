@@ -7,7 +7,7 @@ import {
   ClipboardList,
   RefreshCw,
   Plus,
-  ShieldCheck,
+  UserCheck,
 } from 'lucide-react'
 import {
   IncidentRecordItem,
@@ -16,7 +16,8 @@ import {
 } from '@/types/records'
 import { getIncidentRecords } from '@/app/actions/records'
 import { getActiveLabs } from '@/app/actions/logs'
-import { getCachedData, setCachedData, fetchWithClientCache } from '@/lib/cache/client-query-cache'
+import { createClient } from '@/lib/supabase/client'
+import { fetchWithClientCache, invalidateCacheByPrefix } from '@/lib/cache/client-query-cache'
 import { filtersToSearchParams, searchParamsToFilters } from '@/lib/report-spec/filter-codec'
 import IncidentSummaryStrip from '@/components/records/incident-summary-strip'
 import IncidentFilterBar from '@/components/records/incident-filter-bar'
@@ -25,12 +26,13 @@ import IncidentDetailDrawer from '@/components/records/incident-detail-drawer'
 import ReportIncidentModal from '@/components/dashboard/report-incident-modal'
 import PageHeader from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 
 export default function IncidentRecordsPage() {
   const [isPending, startTransition] = useTransition()
   const [mounted, setMounted] = useState<boolean>(false)
+  const [focusIncidentId, setFocusIncidentId] = useState<string | null>(null)
 
-  // Filters State (deterministic SSR defaults to guarantee 0 hydration mismatch)
   const DEFAULT_FILTERS: IncidentRecordFilters = {
     academic_year_id: 'all',
     lab_id: 'all',
@@ -44,11 +46,43 @@ export default function IncidentRecordsPage() {
 
   const [filters, setFilters] = useState<IncidentRecordFilters>(DEFAULT_FILTERS)
 
-  // Client-side mount & URL search param hydration
+  // Deterministic SSR defaults to prevent any hydration mismatch
+  const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [incidents, setIncidents] = useState<IncidentRecordItem[]>([])
+  const [metrics, setMetrics] = useState<IncidentSummaryMetrics>({
+    totalIncidents: 0,
+    openCount: 0,
+    resolvedCount: 0,
+    underRepairCount: 0,
+    replacedCount: 0,
+    escalatedCount: 0,
+    minorCount: 0,
+    moderateCount: 0,
+    criticalCount: 0,
+    averageTimeToResolveHours: null,
+    averageTimeToResolveLabel: 'N/A',
+  })
+  const [userRole, setUserRole] = useState<string>('teacher')
+  const [userId, setUserId] = useState<string>('')
+  const [totalCount, setTotalCount] = useState<number>(0)
+  const [totalPages, setTotalPages] = useState<number>(1)
+  const [labs, setLabs] = useState<Array<{ id: string; name: string }>>([])
+  const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string; isCurrent: boolean }>>([])
+
+  const [selectedIncident, setSelectedIncident] = useState<IncidentRecordItem | null>(null)
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+
+  const isPrivileged = ['super_admin', 'lab_incharge', 'hod', 'admin'].includes(userRole)
+
   useEffect(() => {
     setMounted(true)
     if (typeof window !== 'undefined' && window.location.search) {
-      const parsed = searchParamsToFilters(new URLSearchParams(window.location.search))
+      const sp = new URLSearchParams(window.location.search)
+      const focus = sp.get('focusId')
+      if (focus) setFocusIncidentId(focus)
+
+      const parsed = searchParamsToFilters(sp)
       setFilters((prev) => ({
         ...prev,
         academic_year_id: (parsed as any).academic_year_id || prev.academic_year_id,
@@ -71,40 +105,6 @@ export default function IncidentRecordsPage() {
     }
   }, [])
 
-  const initialKey = `incidents:records:${JSON.stringify(filters)}`
-  const initialCached = getCachedData<any>(initialKey)
-
-  const [isLoading, setIsLoading] = useState(() => !initialCached)
-  const [incidents, setIncidents] = useState<IncidentRecordItem[]>(() => initialCached?.incidents || [])
-  const [metrics, setMetrics] = useState<IncidentSummaryMetrics>(() => initialCached?.metrics || {
-    totalIncidents: 0,
-    openCount: 0,
-    resolvedCount: 0,
-    underRepairCount: 0,
-    replacedCount: 0,
-    escalatedCount: 0,
-    minorCount: 0,
-    moderateCount: 0,
-    criticalCount: 0,
-    averageTimeToResolveHours: null,
-    averageTimeToResolveLabel: 'N/A',
-  })
-  const [userRole, setUserRole] = useState<string>(() => initialCached?.userRole || 'teacher')
-  const [userId, setUserId] = useState<string>(() => initialCached?.userId || '')
-  const [totalCount, setTotalCount] = useState<number>(() => initialCached?.totalCount || 0)
-  const [totalPages, setTotalPages] = useState<number>(() => initialCached?.totalPages || 1)
-  const [labs, setLabs] = useState<Array<{ id: string; name: string }>>(() => {
-    return getCachedData<Array<{ id: string; name: string }>>('master:active-labs') || []
-  })
-  const [academicYears, setAcademicYears] = useState<Array<{ id: string; name: string; isCurrent: boolean }>>(() => initialCached?.academicYears || [])
-  const [activeAcademicYearId, setActiveAcademicYearId] = useState<string | null>(() => initialCached?.activeAcademicYearId || null)
-
-  // Modal and Drawer States
-  const [selectedIncident, setSelectedIncident] = useState<IncidentRecordItem | null>(null)
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
-
-  // Format a raw or client incident into an IncidentRecordItem
   const formatIncidentItem = (raw: any): IncidentRecordItem => {
     return {
       id: raw.id,
@@ -114,6 +114,7 @@ export default function IncidentRecordsPage() {
       session_label: raw.session_label || 'Practical Session',
       subject_name: raw.subject_name || 'Laboratory Session',
       subject_teacher_name: raw.subject_teacher_name || raw.reported_by || 'Faculty In-Charge',
+      class_id: raw.class_id || null,
       batch_name: raw.batch_name || 'Class Practical',
       title: raw.title,
       circumstances: raw.circumstances || null,
@@ -123,6 +124,7 @@ export default function IncidentRecordsPage() {
       equipment_name: raw.equipment_name || 'Equipment',
       quantity: raw.quantity || 1,
       student_rolls: raw.student_rolls || null,
+      involved_students: raw.involved_students || undefined,
       status: raw.status || 'reported',
       escalated_to_hod: Boolean(raw.escalated_to_hod),
       escalation_reason: raw.escalation_reason || null,
@@ -158,74 +160,6 @@ export default function IncidentRecordsPage() {
     }
   }
 
-  // Merge server data with any optimistic / pending items in localStorage
-  const reconcileWithLocalStorage = (serverIncidents: IncidentRecordItem[], serverMetrics?: IncidentSummaryMetrics) => {
-    try {
-      const savedRaw = localStorage.getItem('lab_incidents_v1')
-      const outboxRaw = localStorage.getItem('lab_pending_incidents_outbox_v1')
-      const localMap = new Map<string, any>()
-
-      if (savedRaw) {
-        const parsed = JSON.parse(savedRaw)
-        if (Array.isArray(parsed)) {
-          parsed.forEach((item) => {
-            if (item && item.id) localMap.set(item.id, item)
-          })
-        }
-      }
-      if (outboxRaw) {
-        const parsedOutbox = JSON.parse(outboxRaw)
-        if (Array.isArray(parsedOutbox)) {
-          parsedOutbox.forEach((item) => {
-            if (item && item.id) localMap.set(item.id, item)
-          })
-        }
-      }
-
-      if (localMap.size > 0) {
-        const serverIds = new Set(serverIncidents.map((i) => i.id))
-        const missingLocal: IncidentRecordItem[] = []
-        localMap.forEach((item, id) => {
-          if (!serverIds.has(id)) {
-            missingLocal.push(formatIncidentItem(item))
-          }
-        })
-
-        if (missingLocal.length > 0) {
-          const seen = new Set<string>()
-          const merged: IncidentRecordItem[] = []
-          for (const item of [...missingLocal, ...serverIncidents]) {
-            if (item && item.id && !seen.has(item.id)) {
-              seen.add(item.id)
-              merged.push(item)
-            }
-          }
-          setIncidents(merged)
-          if (serverMetrics) {
-            setMetrics({
-              ...serverMetrics,
-              totalIncidents: serverMetrics.totalIncidents + missingLocal.length,
-              openCount: serverMetrics.openCount + missingLocal.filter((i) => i.status !== 'resolved').length,
-            })
-          }
-          return
-        }
-      }
-    } catch {}
-
-    const seen = new Set<string>()
-    const dedupedServer: IncidentRecordItem[] = []
-    for (const item of serverIncidents) {
-      if (item && item.id && !seen.has(item.id)) {
-        seen.add(item.id)
-        dedupedServer.push(item)
-      }
-    }
-    setIncidents(dedupedServer)
-    if (serverMetrics) setMetrics(serverMetrics)
-  }
-
-  // Initial load of master labs
   useEffect(() => {
     async function loadMasterData() {
       try {
@@ -250,16 +184,33 @@ export default function IncidentRecordsPage() {
         const res = await fetchWithClientCache(
           cacheKey,
           () => getIncidentRecords(filters),
-          { staleTimeMs: 60_000 }
+          { staleTimeMs: 30_000 }
         )
         if (res.success) {
-          reconcileWithLocalStorage(res.incidents, res.metrics)
-          setTotalCount(res.totalCount || res.incidents.length)
+          const seen = new Set<string>()
+          const deduped: IncidentRecordItem[] = []
+          for (const item of res.incidents) {
+            if (item && item.id && !seen.has(item.id)) {
+              seen.add(item.id)
+              deduped.push(item)
+            }
+          }
+          setIncidents(deduped)
+          setMetrics(res.metrics)
+          setTotalCount(res.totalCount || deduped.length)
           setTotalPages(res.totalPages || 1)
           setUserRole(res.userRole)
           if (res.userId) setUserId(res.userId)
           if (res.academicYears) setAcademicYears(res.academicYears)
-          if (res.activeAcademicYearId) setActiveAcademicYearId(res.activeAcademicYearId)
+
+          if (focusIncidentId) {
+            const match = deduped.find((i) => i.id === focusIncidentId)
+            if (match) {
+              setSelectedIncident(match)
+              setIsDrawerOpen(true)
+              setFocusIncidentId(null)
+            }
+          }
         }
       } catch (err) {
         console.error('Error fetching incident records:', err)
@@ -272,14 +223,13 @@ export default function IncidentRecordsPage() {
   useEffect(() => {
     const handler = setTimeout(() => {
       fetchIncidents(true)
-
-      // Sync URL search params with current filters without reloading
       if (typeof window !== 'undefined') {
         const params = filtersToSearchParams(filters)
-        const newUrl = `${window.location.pathname}?${params.toString()}`
+        const queryStr = params.toString()
+        const newUrl = queryStr ? `${window.location.pathname}?${queryStr}` : window.location.pathname
         window.history.replaceState(null, '', newUrl)
       }
-    }, 300)
+    }, 200)
 
     return () => clearTimeout(handler)
   }, [filters])
@@ -291,7 +241,6 @@ export default function IncidentRecordsPage() {
     }))
   }
 
-  // Reactive listeners for instant cross-component and cross-tab synchronization
   useEffect(() => {
     const handleIncidentEvent = (e: Event) => {
       const customEvent = e as CustomEvent<{
@@ -308,6 +257,7 @@ export default function IncidentRecordsPage() {
           const filtered = prev.filter((i) => i.id !== formatted.id)
           return [formatted, ...filtered]
         })
+        setTotalCount((c) => c + 1)
         setMetrics((m) => ({
           ...m,
           totalIncidents: m.totalIncidents + 1,
@@ -322,10 +272,13 @@ export default function IncidentRecordsPage() {
         )
       }
 
-      // Seamless background reconciliation without flickering the loader
+      invalidateCacheByPrefix('incidents')
       getIncidentRecords(filters).then((res) => {
         if (res.success) {
-          reconcileWithLocalStorage(res.incidents, res.metrics)
+          setIncidents(res.incidents)
+          setMetrics(res.metrics)
+          setTotalCount(res.totalCount || res.incidents.length)
+          setTotalPages(res.totalPages || 1)
         }
       }).catch(() => {})
     }
@@ -333,17 +286,34 @@ export default function IncidentRecordsPage() {
     window.addEventListener('incidents-updated', handleIncidentEvent)
     window.addEventListener('new-incident-broadcast', handleIncidentEvent)
 
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'lab_incidents_v1' || e.key === 'lab_pending_incidents_outbox_v1') {
-        fetchIncidents(false)
-      }
+    let channel: any = null
+    let supabaseClient: any = null
+    if (Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)) {
+      try {
+        supabaseClient = createClient()
+        channel = supabaseClient
+          .channel(`register-incidents-${Math.random().toString(36).slice(2, 8)}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_incidents' }, () => {
+            invalidateCacheByPrefix('incidents')
+            getIncidentRecords(filters).then((res) => {
+              if (res.success) {
+                setIncidents(res.incidents)
+                setMetrics(res.metrics)
+                setTotalCount(res.totalCount || res.incidents.length)
+                setTotalPages(res.totalPages || 1)
+              }
+            }).catch(() => {})
+          })
+          .subscribe()
+      } catch {}
     }
-    window.addEventListener('storage', handleStorage)
 
     return () => {
       window.removeEventListener('incidents-updated', handleIncidentEvent)
       window.removeEventListener('new-incident-broadcast', handleIncidentEvent)
-      window.removeEventListener('storage', handleStorage)
+      if (supabaseClient && channel) {
+        supabaseClient.removeChannel(channel)
+      }
     }
   }, [filters])
 
@@ -373,28 +343,44 @@ export default function IncidentRecordsPage() {
 
   return (
     <div className="space-y-6 w-full pb-16 font-sans animate-in fade-in duration-200">
-      {/* Page Header */}
       <PageHeader
         title="Laboratory Incident & Damage Register"
-        subtitle="Equipment breakages, repair progress, and escalation records"
+        subtitle={
+          isPrivileged
+            ? 'Institutional equipment breakages, repair triage, and HOD escalation register'
+            : 'Your reported laboratory incidents, breakages, and resolution status'
+        }
         icon={AlertTriangle}
         iconColor="text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200/60 dark:border-indigo-800/60"
-        breadcrumbs={[
-          { label: 'Practical Records', href: '/records' },
-          { label: 'Incident Register' },
-        ]}
+        breadcrumbs={
+          isPrivileged
+            ? [
+                { label: 'Practical Records', href: '/records' },
+                { label: 'Incident Register' },
+              ]
+            : [{ label: 'My Incident Register' }]
+        }
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            <Link href="/records">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 px-3.5 rounded-xl border-zinc-200 dark:border-zinc-800 text-xs font-mono font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 gap-2 cursor-pointer"
-              >
-                <ClipboardList className="h-3.5 w-3.5" />
-                <span>Practical Records</span>
-              </Button>
-            </Link>
+            {mounted && !isPrivileged && (
+              <Badge className="h-8 px-3 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25 font-mono text-[11px] gap-1.5">
+                <UserCheck className="h-3.5 w-3.5" />
+                <span>Teacher Scope: My Incidents</span>
+              </Badge>
+            )}
+
+            {mounted && isPrivileged && (
+              <Link href="/records">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 px-3.5 rounded-xl border-zinc-200 dark:border-zinc-800 text-xs font-mono font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 gap-2 cursor-pointer"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  <span>Practical Records</span>
+                </Button>
+              </Link>
+            )}
 
             <Button
               size="sm"
@@ -408,21 +394,22 @@ export default function IncidentRecordsPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => fetchIncidents(true)}
-              disabled={isPending || isLoading}
+              onClick={() => {
+                invalidateCacheByPrefix('incidents')
+                fetchIncidents(true)
+              }}
+              disabled={!mounted || isPending || isLoading}
               className="h-9 w-9 p-0 rounded-xl border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 cursor-pointer"
               title="Refresh Incident Registry"
             >
-              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${mounted && isLoading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
         }
       />
 
-      {/* Module C: Analytics Summary Strip */}
       <IncidentSummaryStrip metrics={metrics} isLoading={!mounted || isLoading || isPending} />
 
-      {/* Module B1: Filter Bar */}
       <IncidentFilterBar
         filters={filters}
         onFiltersChange={setFilters}
@@ -431,7 +418,6 @@ export default function IncidentRecordsPage() {
         academicYears={academicYears}
       />
 
-      {/* Module B1 & B3: Table */}
       <IncidentRecordsTable
         incidents={incidents}
         filters={filters}
@@ -447,7 +433,6 @@ export default function IncidentRecordsPage() {
         isLoading={!mounted || isLoading || isPending}
       />
 
-      {/* Module B2: Incident Detail & Action Drawer */}
       <IncidentDetailDrawer
         incident={selectedIncident}
         isOpen={isDrawerOpen}
@@ -455,17 +440,20 @@ export default function IncidentRecordsPage() {
           setIsDrawerOpen(false)
           setSelectedIncident(null)
         }}
-        onSuccess={fetchIncidents}
+        onSuccess={() => {
+          invalidateCacheByPrefix('incidents')
+          fetchIncidents(true)
+        }}
         userRole={userRole}
       />
 
-      {/* Report Incident Modal */}
       <ReportIncidentModal
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
-        defaultLabId="phys"
+        defaultLabId="comp"
         onSuccess={() => {
-          fetchIncidents()
+          invalidateCacheByPrefix('incidents')
+          fetchIncidents(true)
           setIsReportModalOpen(false)
         }}
       />

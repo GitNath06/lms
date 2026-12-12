@@ -18,6 +18,7 @@ export interface LabIncidentRecord {
   session_label: string
   subject_name: string
   subject_teacher_name: string
+  class_id?: string | null
   batch_name: string
   title: string
   circumstances?: string | null
@@ -27,6 +28,7 @@ export interface LabIncidentRecord {
   equipment_name: string
   quantity: number
   student_rolls?: string | null
+  involved_students?: Array<{ student_id: string; roll_number: number; full_name: string; section?: string | null; photo_url?: string | null }>
   is_fined?: boolean
   fine_amount?: number
   fine_paid?: boolean
@@ -164,17 +166,20 @@ export async function reportIncident(data: Omit<LabIncidentRecord, 'id' | 'creat
         is_read: false,
         created_at: new Date().toISOString(),
       },
-      {
-        id: `notif-${recordId}-teacher`,
-        incident_id: recordId,
-        target_role: 'teacher',
-        target_lab_id: data.lab_id,
-        title: `Incident Report Submitted: ${data.title}`,
-        message: `Your report for ${data.equipment_name || data.title} in ${labName} has been logged and queued for Lab In-Charge triage.`,
-        severity: 'info',
-        is_read: false,
-        created_at: new Date().toISOString(),
-      },
+      ...(validReportedById || scope.userId
+        ? [{
+            id: `notif-${recordId}-teacher`,
+            incident_id: recordId,
+            target_role: 'teacher' as const,
+            target_user_id: validReportedById || scope.userId,
+            target_lab_id: data.lab_id,
+            title: `Incident Report Submitted: ${data.title}`,
+            message: `Your report for ${data.equipment_name || data.title} in ${labName} has been logged and queued for Lab In-Charge triage.`,
+            severity: 'info' as const,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          }]
+        : []),
     ]
 
     // If critical or moderate, notify HOD as well
@@ -197,17 +202,32 @@ export async function reportIncident(data: Omit<LabIncidentRecord, 'id' | 'creat
     // 3. PostgreSQL Direct Connection Pool (guaranteed RLS-independent persistence)
     try {
       const pool = getPgPool()
+      let resolvedClassId: string | null = data.class_id || null
+      if (resolvedClassId) {
+        const chk = await pool.query('SELECT id FROM public.classes WHERE id = $1 LIMIT 1', [resolvedClassId])
+        if (chk.rows.length === 0) resolvedClassId = null
+      }
+      if (!resolvedClassId && data.batch_name) {
+        const clsRes = await pool.query(
+          'SELECT id FROM public.classes WHERE LOWER(TRIM(id)) = LOWER(TRIM($1)) OR LOWER(TRIM(name)) = LOWER(TRIM($1)) LIMIT 1',
+          [data.batch_name]
+        )
+        resolvedClassId = clsRes.rows[0]?.id || null
+      }
+      newRecord.class_id = resolvedClassId
+
       await pool.query(
         `INSERT INTO public.lab_incidents (
           id, lab_id, schedule_id, date, session_label, subject_name, subject_teacher_name,
-          batch_name, title, circumstances, photo_url, incident_type, severity,
+          class_id, batch_name, title, circumstances, photo_url, incident_type, severity,
           equipment_name, quantity, student_rolls, is_fined, fine_amount, fine_paid,
           fine_receipt_no, status, escalated_to_hod, escalation_reason, escalated_at,
           resolution_notes, resolved_by, resolved_at, reported_by, reported_by_id, created_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31
         )
         ON CONFLICT (id) DO UPDATE SET
+          class_id = COALESCE(EXCLUDED.class_id, public.lab_incidents.class_id),
           title = EXCLUDED.title,
           severity = EXCLUDED.severity,
           status = EXCLUDED.status,
@@ -216,7 +236,7 @@ export async function reportIncident(data: Omit<LabIncidentRecord, 'id' | 'creat
           resolution_notes = EXCLUDED.resolution_notes;`,
         [
           newRecord.id, newRecord.lab_id, newRecord.schedule_id || null, newRecord.date, newRecord.session_label,
-          newRecord.subject_name, newRecord.subject_teacher_name, newRecord.batch_name, newRecord.title,
+          newRecord.subject_name, newRecord.subject_teacher_name, resolvedClassId, newRecord.batch_name, newRecord.title,
           newRecord.circumstances || null, newRecord.photo_url || null, newRecord.incident_type, newRecord.severity,
           newRecord.equipment_name, newRecord.quantity, newRecord.student_rolls || null, newRecord.is_fined || false,
           newRecord.fine_amount || null, newRecord.fine_paid || false, newRecord.fine_receipt_no || null,
@@ -228,12 +248,39 @@ export async function reportIncident(data: Omit<LabIncidentRecord, 'id' | 'creat
 
       // Clear prior notifications if any and insert fresh notifications for this incident
       await pool.query(`DELETE FROM public.lab_notifications WHERE incident_id = $1`, [recordId])
+      // If a different subject teacher was named on the incident, also send them a targeted notification
+      if (data.subject_teacher_name) {
+        const bareSubj = data.subject_teacher_name.replace(/^(Er\.|Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s*/i, '').trim()
+        const subjRes = await pool.query(
+          `SELECT id FROM public.profiles
+           WHERE is_active = TRUE
+             AND (LOWER(TRIM(full_name)) = LOWER(TRIM($1)) OR LOWER(TRIM(full_name)) = LOWER(TRIM($2)))
+           LIMIT 1;`,
+          [data.subject_teacher_name, bareSubj]
+        )
+        const subjUserId = subjRes.rows[0]?.id || null
+        if (subjUserId && subjUserId !== (validReportedById || scope.userId)) {
+          notifsToInsert.push({
+            id: `notif-${recordId}-subj-teacher`,
+            incident_id: recordId,
+            target_role: 'teacher',
+            target_user_id: subjUserId,
+            target_lab_id: data.lab_id,
+            title: `Lab Session Incident Logged: ${data.title}`,
+            message: `Incident logged during your ${labName} session (${data.batch_name}) by ${data.reported_by}.`,
+            severity: isCritical ? 'critical' : 'warning',
+            is_read: false,
+            created_at: new Date().toISOString(),
+          })
+        }
+      }
+
       for (const n of notifsToInsert) {
         await pool.query(
-          `INSERT INTO public.lab_notifications (id, incident_id, target_role, target_lab_id, title, message, severity, is_read, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO public.lab_notifications (id, incident_id, target_role, target_user_id, target_lab_id, title, message, severity, is_read, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING;`,
-          [n.id, n.incident_id, n.target_role, n.target_lab_id, n.title, n.message, n.severity, n.is_read, n.created_at]
+          [n.id, n.incident_id, n.target_role, n.target_user_id || null, n.target_lab_id, n.title, n.message, n.severity, n.is_read, n.created_at]
         )
       }
     } catch (pgErr) {
@@ -465,7 +512,7 @@ export async function getIncidents(filters?: {
     const pool = getPgPool()
     let query = `
       SELECT id, title, incident_type, equipment_name, lab_id, session_label,
-             subject_name, subject_teacher_name, batch_name, date,
+             subject_name, subject_teacher_name, class_id, batch_name, date,
              circumstances, quantity, severity, status, resolution_notes,
              escalated_to_hod, fine_paid, photo_url, reported_by,
              reported_by_id, resolved_by_id, resolved_at, created_at
@@ -611,8 +658,12 @@ export async function getNotifications(role?: 'super_admin' | 'lab_incharge' | '
     }
 
     if (effectiveRole) {
-      params.push(effectiveRole)
-      conditions.push(`(target_user_id IS NULL AND target_role IN ($${params.length}, 'all'))`)
+      if (effectiveRole === 'teacher') {
+        conditions.push(`(target_user_id IS NULL AND target_role = 'all')`)
+      } else {
+        params.push(effectiveRole)
+        conditions.push(`(target_user_id IS NULL AND target_role IN (${params.length}, 'all'))`)
+      }
     }
 
     let query = `
@@ -657,6 +708,65 @@ export async function getNotifications(role?: 'super_admin' | 'lab_incharge' | '
     }
   } catch (err) {
     console.warn('PostgreSQL pool notifications query error, falling back:', err)
+  }
+
+  // Fallback to Supabase client query when direct pg pool is unavailable or empty
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient()
+      let effectiveRole = role
+      let currentUserId: string | null = null
+      try {
+        const scope = await getServerUserScope()
+        if (!effectiveRole && scope.role) effectiveRole = scope.role as any
+        currentUserId = scope.userId || null
+      } catch {}
+
+      let sbQuery = (supabase.from('lab_notifications') as any)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(60)
+
+      if (currentUserId && effectiveRole) {
+        if (effectiveRole === 'teacher') {
+          sbQuery = sbQuery.or(`target_user_id.eq.${currentUserId},and(target_user_id.is.null,target_role.eq.all)`)
+        } else {
+          sbQuery = sbQuery.or(`target_user_id.eq.${currentUserId},and(target_user_id.is.null,target_role.in.(${effectiveRole},all))`)
+        }
+      } else if (effectiveRole) {
+        sbQuery = sbQuery.in('target_role', effectiveRole === 'teacher' ? ['all'] : [effectiveRole, 'all'])
+      }
+
+      const { data: sbRows, error: sbErr } = await sbQuery
+      if (!sbErr && Array.isArray(sbRows) && sbRows.length > 0) {
+        const seen = new Set<string>()
+        const deduped: LabNotificationRecord[] = []
+        for (const row of sbRows) {
+          if (row && row.id && !seen.has(row.id)) {
+            seen.add(row.id)
+            deduped.push({
+              id: row.id,
+              incident_id: row.incident_id || null,
+              target_role: row.target_role,
+              target_user_id: row.target_user_id || null,
+              target_lab_id: row.target_lab_id || null,
+              category: row.category || row.metadata?.category || 'general',
+              requires_ack: Boolean(row.requires_ack),
+              acknowledged_at: row.acknowledged_at || null,
+              title: row.title,
+              message: row.message,
+              severity: row.severity,
+              is_read: Boolean(row.is_read),
+              metadata: row.metadata || null,
+              created_at: row.created_at || new Date().toISOString(),
+            })
+          }
+        }
+        return deduped
+      }
+    } catch (sbErr) {
+      console.warn('Supabase notifications fallback query error:', sbErr)
+    }
   }
 
   // Graceful fallback to memory store

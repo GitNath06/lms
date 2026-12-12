@@ -238,18 +238,29 @@ export function ComputerLabWorkspace({
   const isPrivileged = propIsPrivileged ?? (userScope?.isPrivileged ?? true)
   const isTeacher = propIsTeacher ?? (userScope?.isTeacher ?? false)
 
-  // Board Data & Landmarks (Hydrate synchronously from cache for 0ms frame-1 render)
-  const [boardData, setBoardData] = useState<WorkstationBoardData>(() => {
-    const cached = getCachedData<WorkstationBoardData>(`workstations:board:${initialLabFacility?.id || 'comp'}`)
-    return cached || initialBoardData || defaultBoardData
-  })
-  const [floorElements, setFloorElements] = useState<LabFloorElementRow[]>(() => {
-    const cached = getCachedData<any>(`workstations:elements:${initialLabFacility?.id || 'comp'}`)
-    if (Array.isArray(cached)) return cached
-    if (cached && Array.isArray(cached.data)) return cached.data
-    if (Array.isArray(initialBoardData?.floor_elements)) return initialBoardData.floor_elements
-    return []
-  })
+  // Board Data & Landmarks (Deterministic initial state for SSR hydration; cache hydrates immediately on mount)
+  const [boardData, setBoardData] = useState<WorkstationBoardData>(
+    () => initialBoardData || defaultBoardData
+  )
+  const [floorElements, setFloorElements] = useState<LabFloorElementRow[]>(() =>
+    Array.isArray(initialBoardData?.floor_elements) ? initialBoardData.floor_elements : []
+  )
+
+  React.useEffect(() => {
+    const labKey = initialLabFacility?.id || 'comp'
+    if (!initialBoardData) {
+      const cachedBoard = getCachedData<WorkstationBoardData>(`workstations:board:${labKey}`)
+      if (cachedBoard) setBoardData(cachedBoard)
+    }
+    if (!Array.isArray(initialBoardData?.floor_elements)) {
+      const cachedElements = getCachedData<any>(`workstations:elements:${labKey}`)
+      if (Array.isArray(cachedElements)) {
+        setFloorElements(cachedElements)
+      } else if (cachedElements && Array.isArray(cachedElements.data)) {
+        setFloorElements(cachedElements.data)
+      }
+    }
+  }, [initialLabFacility?.id, initialBoardData])
   const [isPending, startTransition] = useTransition()
   const [loading, setLoading] = useState(false)
 
@@ -1896,27 +1907,27 @@ export function ComputerLabWorkspace({
 
 
           {dateSuspension.isSuspended ? (
-            <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-r from-amber-950/30 via-[#101726] to-[#101726] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-in fade-in duration-200">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-500/25 bg-amber-50/90 dark:bg-[#101726] dark:bg-gradient-to-r dark:from-amber-950/35 dark:via-[#101726] dark:to-[#101726] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs animate-in fade-in duration-200">
               <div className="flex items-start sm:items-center gap-3.5">
-                <div className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
+                <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-500/15 border border-amber-300/80 dark:border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 font-mono">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 font-mono">
                       {dateSuspension.badge || 'Official Institutional Recess'}
                     </span>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-100 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-500/25">
                       Suspension Active
                     </span>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-white/5 text-slate-300 border border-white/10">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-white dark:bg-white/5 text-zinc-700 dark:text-slate-300 border border-amber-200/80 dark:border-white/10">
                       {nepaliDateInfo.formattedDateNp} &bull; {effectiveDateStr}
                     </span>
                   </div>
-                  <h3 className="font-heading font-extrabold text-base text-white mt-1">
+                  <h3 className="font-heading font-extrabold text-base text-zinc-900 dark:text-white mt-1">
                     {dateSuspension.title}
                   </h3>
-                  <p className="text-xs text-slate-300 mt-0.5 max-w-2xl leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-slate-300 mt-0.5 max-w-2xl leading-relaxed">
                     {dateSuspension.description}
                   </p>
                 </div>
@@ -1924,17 +1935,17 @@ export function ComputerLabWorkspace({
 
               {/* Operational Directives */}
               <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                  <span className="text-emerald-300 font-medium text-[11px]">Attendance Not Required</span>
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-white/5 border border-emerald-200 dark:border-white/10 text-xs">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                  <span className="text-emerald-700 dark:text-emerald-300 font-medium text-[11px]">Attendance Not Required</span>
                 </div>
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs">
-                  <Wrench className="h-3.5 w-3.5 text-indigo-400" />
-                  <span className="text-indigo-300 font-medium text-[11px]">Maintenance Access Open</span>
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-white/5 border border-indigo-200 dark:border-white/10 text-xs">
+                  <Wrench className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span className="text-indigo-700 dark:text-indigo-300 font-medium text-[11px]">Maintenance Access Open</span>
                 </div>
                 <Link
                   href="/schedules"
-                  className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors px-2 py-1 font-medium"
+                  className="text-xs text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors px-2 py-1 font-semibold"
                 >
                   View Timetable &rarr;
                 </Link>
